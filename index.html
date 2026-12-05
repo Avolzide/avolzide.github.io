@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lone Swordmaster Mechanics</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday game study aid, clear and quick to read mid-prog
+   IDEA a raid planner board that plays itself: the arena, waymarks and four role tokens moving through each mechanic
+   PICTURE the arena canvas, large, with AoEs drawn as flat translucent shapes
+   COLOUR scorched night ground, sand arena, fire border; role colours blue/green/red/violet; orange for AoEs
+   TYPE Barlow Condensed for titles + Barlow for text
+   LAYOUT tabs over a big arena with step list beside; on phones arena first, steps under */
+:root{color-scheme:dark;--bg:#14100d;--panel:#1f1914;--line:#3a2f26;--ink:#f3ebe2;--dim:#b9a999;--fire:#ff7a2f;--sand:#d9c29b}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:1240px;margin:0 auto;padding:clamp(16px,3vw,32px) max(4vw,16px)}
+h1{font:700 clamp(30px,4.4vw,46px)/1.05 "Barlow Condensed",sans-serif;letter-spacing:-.01em;margin:0 0 4px}
+.sub{color:var(--dim);margin:0 0 18px}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}
+.tabs button{font:600 15px Barlow,sans-serif;color:var(--dim);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px;min-height:44px;cursor:pointer}
+.tabs button:hover{color:var(--ink);border-color:#5a4838}
+.tabs button[aria-selected=true]{background:var(--fire);border-color:var(--fire);color:#1a0d04}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid #ffd27a;outline-offset:2px}
+.main{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:20px;align-items:start}
+.stage{background:#0c0907;border:1px solid var(--line);border-radius:12px;padding:10px}
+.fig{position:relative;aspect-ratio:1/1;width:100%}
+.fig canvas{position:absolute;inset:0;width:100%;height:100%}
+.ctl{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px}
+.ctl button,.ctl select{font:600 15px Barlow,sans-serif;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px;min-height:44px;padding:0 14px;cursor:pointer}
+.ctl #play{background:var(--fire);color:#1a0d04;border-color:var(--fire);min-width:88px}
+.ctl input[type=range]{flex:1 1 160px;accent-color:var(--fire);height:44px}
+.ctl label{display:flex;align-items:center;gap:6px;color:var(--dim);font-size:15px;min-height:44px}
+.side{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px}
+.side h2{font:700 30px/1.05 "Barlow Condensed",sans-serif;margin:0 0 6px}
+.side .note{color:var(--dim);margin:0 0 14px}
+ol.steps{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+ol.steps li{padding:10px 12px;border-radius:8px;border:1px solid transparent;color:var(--dim);cursor:pointer;display:grid;grid-template-columns:auto 1fr;gap:10px}
+ol.steps li b{font:700 15px "Barlow Condensed",sans-serif;color:var(--dim);white-space:nowrap}
+ol.steps li.on{background:#2c2219;border-color:#5a4838;color:var(--ink)}
+ol.steps li.on b{color:var(--fire)}
+.legend{display:flex;flex-wrap:wrap;gap:8px 16px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line);font-size:14px;color:var(--dim)}
+.legend span{display:flex;align-items:center;gap:6px}
+.dot{width:16px;height:16px;border-radius:50%;display:inline-grid;place-items:center;font:700 10px Barlow;color:#fff}
+.foot{color:var(--dim);font-size:14px;margin-top:18px}
+.foot a{color:#ffb27a}
+@media(max-width:820px){.main{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Lone Swordmaster: every mechanic, animated</h1>
+<p class="sub">Another Merchant's Tale, boss 2. Four role tokens walk through each strat from the raid plan.</p>
+<div class="tabs" id="tabs" role="tablist"></div>
+<div class="main">
+ <div class="stage">
+  <div class="fig"><canvas id="cv" aria-label="Animated arena diagram"></canvas></div>
+  <div class="ctl">
+   <button id="prev" aria-label="Previous mechanic">◀</button>
+   <button id="play">Pause</button>
+   <button id="next" aria-label="Next mechanic">▶</button>
+   <button id="restart">Restart</button>
+   <input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Timeline">
+   <select id="speed" aria-label="Speed"><option value=".5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option></select>
+   <label><input id="auto" type="checkbox" checked> Play all</label>
+  </div>
+ </div>
+ <aside class="side">
+  <h2 id="ttl"></h2>
+  <p class="note" id="note"></p>
+  <ol class="steps" id="steps"></ol>
+  <div class="legend" id="legend"></div>
+ </aside>
+</div>
+<p class="foot">Eidlova 2026</p>
+</div>
+<script>
+{
+const ROLE={T:{c:'#3d7bf0',n:'Tank'},H:{c:'#3fb950',n:'Healer'},M:{c:'#e5484d',n:'Melee'},R:{c:'#b56ce0',n:'Ranged'}};
+const WM={A:[0,-.35,'#e5484d'],D:[0,0,'#b97fd6'],C:[0,.38,'#4aa3f0'],1:[-.38,-.78,'#e5484d'],2:[.36,-.78,'#e8d14a'],3:[.4,.8,'#4aa3f0'],4:[-.4,.8,'#b97fd6']};
+const OR='rgba(255,140,40,.55)',RED='rgba(235,40,50,.55)',BLU='rgba(40,120,200,.6)',BRN='rgba(95,40,25,.6)',GRN='rgba(70,220,110,.35)';
+const PUR='#a855f7',GRE='#3fdc6e';
+// pinwheel hazards: brown lanes + red edge cleaves, rotated k quarter-turns
+const BASE_R=[[-.98,-1,-.67,0],[0,-1,1,-.71],[.71,-.05,1,1],[-.98,.65,.04,1]];
+const BASE_E=[[-.55,-1,.42,.05],[1,-.5,.05,.42],[.52,1,.42,.05],[-1,.48,.05,.42]];
+const rot=(x,y,k)=>{for(let i=0;i<k;i++)[x,y]=[-y,x];return[x,y]};
+const pin=(a,b,k=0)=>[...BASE_R.map(r=>{const[p,q]=rot(r[0],r[1],k),[s,u]=rot(r[2],r[3],k);return{a,b,type:'rect',x0:Math.min(p,s),y0:Math.min(q,u),x1:Math.max(p,s),y1:Math.max(q,u),col:BRN}}),...BASE_E.map(e=>{const[x,y]=rot(e[0],e[1],k);const sw=k%2==1;return{a,b,type:'ell',x,y,rx:sw?e[3]:e[2],ry:sw?e[2]:e[3],col:RED}})];
+const rocks=(a,b,pts)=>pts.map(([x,y])=>({a,b,type:'rock',x,y}));
+const S=[
+{id:'far',t:'Far From Heaven',note:'Braindead strat: waymarks A, D and C sit in a line through the middle. The number of swords around the boss is how many players stack at A. At this point in the fight the boss casts one of two versions, Far From Heaven or Near From Heaven, never both. The swords only count players for A. This example is Far with one sword, so only the prey (orange triangle) goes to A. In Far, one dot has a donut AoE and goes to D, with the unmarked player standing beside them inside it. Two dots has a spread AoE and goes to C.',dur:11,jump:[6.8,7.6],swords:1,
+ boss:[[0,0,-.62],[6.8,0,-.62],[7.6,0,-.35]],face:Math.PI/2,
+ P:{T:[[0,-.08,-.06],[1.6,-.08,-.06],[4,0,0]],H:[[0,.08,-.06],[1.6,.08,-.06],[4,0,-0.35]],M:[[0,-.08,.08],[1.6,-.08,.08],[4,0,0.38]],R:[[0,.08,.08],[1.6,.08,.08],[4,0.12,0]]},
+ tri:[.6,'H'],dots:[.6,{T:1,M:2}],
+ fx:[{a:5,b:6.6,type:'donut',x:0,y:0,r0:.455,r1:3,col:RED},{a:7.6,b:8.6,type:'circle',x:0,y:-.35,r:.16,col:OR},{a:8.8,b:10.4,type:'circle',x:0,y:0.38,r:.46,col:BLU}],
+ cap:[[0,'Far From Heaven. One sword around the boss: one player stacks at A'],[0.6,'Markers: one dot, two dots, prey triangle; one player unmarked'],[1.6,'One dot (donut) to D with the unmarked player, two dots (spread) to C, prey alone to A'],[5,'One dot donut goes off on D: A, D and C are all inside the safe hole'],[7.6,'Boss jumps onto the prey at A'],[8.8,'Two dot spread goes off on C']]},
+{id:'near',t:'Near From Heaven',note:'Braindead strat: waymarks A, D and C sit in a line through the middle. The number of swords around the boss is how many players stack at A. At this point in the fight the boss casts one of two versions, Far From Heaven or Near From Heaven, never both. The swords only count players for A. This example is Near with two swords, so two players stack at A: the prey (orange triangle) and the unmarked player. In Near the dot jobs swap from Far: two dots has the donut AoE and goes to D, one dot has the spread AoE and goes to C.',dur:11,jump:[6.8,7.6],swords:2,
+ boss:[[0,0,-.62],[6.8,0,-.62],[7.6,-.08,-.35]],face:Math.PI/2,
+ P:{T:[[0,-.08,-.06],[1.6,-.08,-.06],[4,0,0.38]],H:[[0,.08,-.06],[1.6,.08,-.06],[4,-0.08,-0.35]],M:[[0,-.08,.08],[1.6,-.08,.08],[4,0,0]],R:[[0,.08,.08],[1.6,.08,.08],[4,0.08,-0.35]]},
+ tri:[.6,'H'],dots:[.6,{T:1,M:2}],
+ fx:[{a:5,b:6.6,type:'donut',x:0,y:0,r0:.455,r1:3,col:RED},{a:7.6,b:8.6,type:'circle',x:-.08,y:-.35,r:.16,col:OR},{a:8.8,b:10.4,type:'circle',x:0,y:0.38,r:.46,col:BLU}],
+ cap:[[0,'Near From Heaven. Two swords around the boss: two players stack at A'],[0.6,'Markers: one dot, two dots, prey triangle; one player unmarked'],[1.6,'Near swaps the dot jobs: two dots (donut) to D, one dot (spread) to C, prey and the unmarked player to A'],[5,'Two dot donut goes off on D: A, D and C are all inside the safe hole'],[7.6,'Boss jumps onto the prey at A'],[8.8,'One dot spread goes off on C']]},
+{id:'mq1',t:'Malefic Quartering 1',note:'Three vulnerable quarters, one fixed hole. Pair up with the player who shares your hole direction. One player per pair gets a wall line attached to a vulnerable side: their partner takes the tether off them, then they cross to the other side of the line so it bends into an L and lands on their hole.',dur:13,
+ boss:[[0,0,0]],face:Math.PI/2,mal:[0.71,9.69,11.58,{T:'NES',M:'NES',H:'NSW',R:'NSW'}],malG:[[4.49,6.62,'M','W'],[4.49,6.62,'H','E']],
+ P:{T:[[0,-.3,-.15],[1.42,-.3,-.15],[4.02,.08,-.37],[5.67,.08,-.37],[6.62,-.2,-.19],[7.45,.15,-.37]],
+    M:[[0,-.3,.17],[1.42,-.3,.17],[4.02,-.42,-.37],[7.21,-.42,-.37],[8.86,-.15,-.37]],
+    H:[[0,.3,-.15],[1.42,.3,-.15],[4.02,.42,.39],[7.21,.42,.39],[8.86,.15,.39]],
+    R:[[0,.3,.17],[1.42,.3,.17],[4.02,-.08,.39],[5.67,-.08,.39],[6.62,.2,.186],[7.45,-.15,.39]]},
+ btether:[4.49,11.58,[[4.49,'M'],[6.62,'T']],[[4.49,'H'],[6.62,'R']]],
+ fx:[{a:4.49,b:11.58,type:'lline',p:'M',ts:4.49,wy:1,fa:9.69},{a:4.49,b:11.58,type:'lline',p:'H',ts:4.49,wy:-1,fa:9.69}],
+ cap:[[0,'Debuffs: three vulnerable quarters, one fixed hole (example: two hole W, two hole E)'],[1.42,'Find the player with your hole direction; that is your pair'],[4.02,'Hole W pair north, hole E pair south'],[4.49,'A wall line attaches to one player per pair, on a vulnerable side, and they get a tether (south: from the north wall, NE quadrant)'],[4.96,'Green quarter on the tethered player: the tether puts a vuln on their partner\'s empty hole, the same side as their own hole. Two vulns on one spot kills, so the partner must take it'],[5.67,'The partner without a line walks into the tether and takes it; the tether stays on the line player until then'],[7.21,'Line player crosses to the other side of the line; it follows and bends into an L'],[9.69,'Lines resolve into the holes']]},
+{id:'echoing-eight',t:'Echoing Eight',note:'Everyone stacks in the middle. An asterisk of eight line AoEs goes off from there; the safe spots are the gaps between two star points, all the way around.',dur:9,
+ boss:[[0,0,-.62]],face:Math.PI/2,
+ P:{T:[[0,-.4,-.2],[.4,-.4,-.2],[2,-.03,-.03],[3.8,-.03,-.03],[5.4,-.28,.58]],H:[[0,.4,-.2],[.4,.4,-.2],[2,.03,-.03],[3.8,.03,-.03],[5.4,-.22,.58]],M:[[0,-.35,.3],[.4,-.35,.3],[2,-.03,.03],[3.8,-.03,.03],[5.4,-.28,.64]],R:[[0,.35,.3],[.4,.35,.3],[2,.03,.03],[3.8,.03,.03],[5.4,-.22,.64]]},
+ fx:[{a:3,b:7.4,type:'star',x:0,y:0,fa:6,w:.17},{a:3.4,b:6.2,type:'gaps',x:0,y:0,r:.66}],
+ cap:[[0,'Stack in the middle'],[3,'Asterisk telegraph: eight lines out from the stack'],[3.8,'Move into a gap between two star points'],[6,'Lines go off; the gaps stay safe']]},
+{id:'orbital',t:'Echoing Orbital',note:'Everyone gets a circle AoE marker and stacks on D, so the circles drop on top of each other. Move out while they go off, then come back: where the circles dropped is the new safe spot, and the entire outside is unsafe.',dur:12,
+ boss:[[0,0,-.62]],face:Math.PI/2,
+ P:{T:[[0,-0.4,-0.2],[.4,-0.4,-0.2],[2.2,-0.03,-0.03],[3.6,-0.03,-0.03],[4.8,-0.3,-0.3],[7,-0.3,-0.3],[8.4,-0.03,-0.03]],M:[[0,0.4,-0.2],[.4,0.4,-0.2],[2.2,0.03,-0.03],[3.6,0.03,-0.03],[4.8,0.3,-0.3],[7,0.3,-0.3],[8.4,0.03,-0.03]],H:[[0,0.35,0.3],[.4,0.35,0.3],[2.2,0.03,0.03],[3.6,0.03,0.03],[4.8,0.3,0.3],[7,0.3,0.3],[8.4,0.03,0.03]],R:[[0,-0.35,0.3],[.4,-0.35,0.3],[2.2,-0.03,0.03],[3.6,-0.03,0.03],[4.8,-0.3,0.3],[7,-0.3,0.3],[8.4,-0.03,0.03]]},
+ fx:[...['T','M','H','R'].map(p=>({a:1,b:6.2,type:'pcircle',p,drop:3.6,fa:5,r:.2})),
+     {a:6.2,b:11.4,type:'inverse',fa:9.6,c:[[-0.03,-0.03,.2],[0.03,-0.03,.2],[0.03,0.03,.2],[-0.03,0.03,.2]]}],
+ cap:[[0,'Circle AoE markers go out on everyone'],[1,'Stack on each other at D'],[3.6,'Circles drop on the stack; move out of them'],[5,'Circles go off'],[6.2,'Where the circles dropped is now the safe spot; the entire outside is unsafe'],[7,'Stack back up at D'],[9.6,'Outside goes off']]},
+{id:'wounds-lr',t:'Waiting Wounds (middle, left, right)',note:'Cast after Echoing Eight or Echoing Orbital. Three thirds of the arena fill with overlapping circles in quick order: middle, then left (west), then right (east). Go to the last third to drop, then run into the middle as soon as the first set explodes.',dur:11,clipfx:1,
+ boss:[[0,0,-.62]],face:Math.PI/2,
+ P:{T:[[0,-0.05,-0.05],[3.75,-0.05,-0.05],[4.9,0.617,-0.050],[5.91,0.617,-0.050],[6.88,-0.05,-0.05]],H:[[0,0.05,-0.05],[3.75,0.05,-0.05],[4.9,0.717,-0.050],[5.91,0.717,-0.050],[6.88,0.05,-0.05]],M:[[0,-0.05,0.05],[3.75,-0.05,0.05],[4.9,0.617,0.050],[5.91,0.617,0.050],[6.88,-0.05,0.05]],R:[[0,0.05,0.05],[3.75,0.05,0.05],[4.9,0.717,0.050],[5.91,0.717,0.050],[6.88,0.05,0.05]]},
+ fx:[{a:1.38,b:6.12,type:'tcircle',x:0.000,y:-0.670,r:.47,fa:5.5},{a:1.38,b:6.12,type:'tcircle',x:0.000,y:0.000,r:.47,fa:5.5},{a:1.38,b:6.12,type:'tcircle',x:0.000,y:0.670,r:.47,fa:5.5},{a:2.36,b:7.49,type:'tcircle',x:-0.667,y:-0.670,r:.47,fa:6.88},{a:2.36,b:7.49,type:'tcircle',x:-0.667,y:0.000,r:.47,fa:6.88},{a:2.36,b:7.49,type:'tcircle',x:-0.667,y:0.670,r:.47,fa:6.88},{a:3.34,b:8.87,type:'tcircle',x:0.667,y:-0.670,r:.47,fa:8.25},{a:3.34,b:8.87,type:'tcircle',x:0.667,y:0.000,r:.47,fa:8.25},{a:3.34,b:8.87,type:'tcircle',x:0.667,y:0.670,r:.47,fa:8.25}],
+ cap:[[0,'Boss casts Waiting Wounds'],[1.38,'Circles drop fast: middle third first'],[2.36,'Then the left (west) third'],[3.34,'Then the right (east) third, the last to go off'],[3.75,'Move to the right (east) third'],[5.5,'Middle explodes: run into the middle'],[6.88,'Left (west) third explodes'],[8.25,'Right (east) third explodes; you are safe in the middle']]},
+{id:'wounds-tb',t:'Waiting Wounds (middle, top, bottom)',note:'Cast after Echoing Eight or Echoing Orbital. Three thirds of the arena fill with overlapping circles in quick order: middle, then top (north), then bottom (south). Go to the last third to drop, then run into the middle as soon as the first set explodes.',dur:11,clipfx:1,
+ boss:[[0,0,-.62]],face:Math.PI/2,
+ P:{T:[[0,-0.05,-0.05],[3.75,-0.05,-0.05],[4.9,-0.050,0.617],[5.91,-0.050,0.617],[6.88,-0.05,-0.05]],H:[[0,0.05,-0.05],[3.75,0.05,-0.05],[4.9,0.050,0.617],[5.91,0.050,0.617],[6.88,0.05,-0.05]],M:[[0,-0.05,0.05],[3.75,-0.05,0.05],[4.9,-0.050,0.717],[5.91,-0.050,0.717],[6.88,-0.05,0.05]],R:[[0,0.05,0.05],[3.75,0.05,0.05],[4.9,0.050,0.717],[5.91,0.050,0.717],[6.88,0.05,0.05]]},
+ fx:[{a:1.38,b:6.12,type:'tcircle',x:-0.670,y:0.000,r:.47,fa:5.5},{a:1.38,b:6.12,type:'tcircle',x:0.000,y:0.000,r:.47,fa:5.5},{a:1.38,b:6.12,type:'tcircle',x:0.670,y:0.000,r:.47,fa:5.5},{a:2.36,b:7.49,type:'tcircle',x:-0.670,y:-0.667,r:.47,fa:6.88},{a:2.36,b:7.49,type:'tcircle',x:0.000,y:-0.667,r:.47,fa:6.88},{a:2.36,b:7.49,type:'tcircle',x:0.670,y:-0.667,r:.47,fa:6.88},{a:3.34,b:8.87,type:'tcircle',x:-0.670,y:0.667,r:.47,fa:8.25},{a:3.34,b:8.87,type:'tcircle',x:0.000,y:0.667,r:.47,fa:8.25},{a:3.34,b:8.87,type:'tcircle',x:0.670,y:0.667,r:.47,fa:8.25}],
+ cap:[[0,'Boss casts Waiting Wounds'],[1.38,'Circles drop fast: middle third first'],[2.36,'Then the top (north) third'],[3.34,'Then the bottom (south) third, the last to go off'],[3.75,'Move to the bottom (south) third'],[5.5,'Middle explodes: run into the middle'],[6.88,'Top (north) third explodes'],[8.25,'Bottom (south) third explodes; you are safe in the middle']]},
+{id:'silent',t:'Silent Eight',note:'Tank pulls the boss straight north, then steps left onto 1 so the boss stays centered between the tank and melee markers. Everyone drops an asterisk AoE on their marker, then the boss jumps to the middle of the arena. Only the middle is safe from the asterisks, so stack tight on the boss. After they go off, the boss turns toward a random player and casts a 180° cleave from its center outward: get behind the boss.',dur:12.5,jump:[4.4,5.2],
+ boss:[[0,0,0],[.5,0,0],[2.2,0,-.78],[4.4,0,-.78],[5.2,0,0]],face:-Math.PI/2,faceK:[[0,-Math.PI/2,0],[2.2,-Math.PI/2,0],[3,Math.atan2(-.07,-.35),0],[4,Math.atan2(-.07,-.35),0],[4.4,-3*Math.PI/2,0],[7.8,-3*Math.PI/2,0],[8.4,-5*Math.PI/4,0]],
+ P:{T:[[0,0,-.12],[.5,0,-.12],[1.9,0,-.93],[2.2,0,-.93],[3,-.35,-.85],[5.6,-.35,-.85],[7.2,-.05,-.05],[8.8,-.05,-.05],[9.8,.18,-.32]],M:[[0,.15,.1],[.5,.15,.1],[3,.35,-.85],[5.6,.35,-.85],[7.2,.05,-.05],[8.8,.05,-.05],[9.8,.32,-.18]],H:[[0,-.15,.15],[.5,-.15,.15],[3,-.35,.85],[5.6,-.35,.85],[7.2,-.05,.05],[8.8,-.05,.05],[9.8,.3,-.4]],R:[[0,.1,.2],[.5,.1,.2],[3,.35,.85],[5.6,.35,.85],[7.2,.05,.05],[8.8,.05,.05],[9.8,.4,-.3]]},
+ fx:[...[[-.35,-.85],[.35,-.85],[-.35,.85],[.35,.85]].map(([x,y])=>({a:3.4,b:8.8,type:'star',x,y,fa:7.6,w:.26})),{a:5.2,b:8.6,type:'circle',x:0,y:0,r:.1,col:GRN},
+     {a:8.4,b:12,type:'cleave',x:0,y:0,ang:-5*Math.PI/4,fa:10.6}],
+ cap:[[0,'Tank walks straight north, pulling the boss to the wall'],[2.2,'Tank steps left onto 1: the boss turns with them and stays centered between 1 and 2, so melee on 2 keeps uptime'],[3,'Tank 1, melee 2, healer 4, ranged 3'],[3.4,'Everyone drops an asterisk AoE on their marker'],[4,'Boss turns to face the center'],[4.4,'Boss jumps forward to the middle of the arena'],[5.2,'Only the middle is safe'],[5.6,'Sprint to D and stack tight on the boss'],[7.6,'Asterisks go off'],[7.8,'Boss turns its front (red pointer) toward a random player (here the healer)'],[8.4,'180° cleave telegraph out of the boss\'s front, starting from its middle'],[8.8,'Asterisks clear: move behind the boss'],[10.6,'Cleave goes off; behind the boss is safe']]},
+{id:'fangs',t:'Fangs of the Underworld',note:'Right after Silent Eight. The boss puts a stack line marker on the healer. Everyone stacks with the healer on C, inside the line, and takes the line AoE together three times.',dur:9.5,
+ boss:[[0,0,0]],face:Math.PI/2,faceP:'H',
+ P:{T:[[0,.18,-.32],[1.2,.18,-.32],[2.3,.4,.05],[3.4,-.04,.43]],M:[[0,.32,-.18],[1.2,.32,-.18],[2.3,.46,.1],[3.4,.04,.43]],H:[[0,.3,-.4],[1.2,.3,-.4],[2.3,.38,0],[3.4,0,.36]],R:[[0,.4,-.3],[1.2,.4,-.3],[2.3,.52,.04],[3.4,0,.5]]},
+ fx:[{a:.6,b:8.6,type:'sline',p:'H',w:.1,hits:[5,6.2,7.4]}],
+ cap:[[0,'Silent Eight resolved: everyone behind the boss in the middle'],[.6,'Boss casts Fangs of the Underworld: stack line marker on the healer (side arrows point in at them, center arrows run out along the line)'],[1.2,'Everyone heads to C with the healer, around the boss'],[3.4,'Stack on C, all inside the line'],[5,'Line hit 1'],[6.2,'Line hit 2'],[7.4,'Line hit 3']]},
+{id:'fangs-cheese',t:'Fangs of the Underworld (paladin cheese)',note:'Same mechanic, cheesed with a paladin. The healer takes the stack line alone, standing just east of the boss so the line points away from everyone else. The paladin tank keeps Cover on the healer for the whole mechanic and mitigates, taking all three hits. Nobody else stands in the line.',dur:9.5,
+ boss:[[0,0,0]],face:Math.PI/2,faceP:'H',cover:[2.6,8.6,'T','H'],
+ P:{T:[[0,.18,-.32],[1.2,.18,-.32],[2.4,.12,-.3]],M:[[0,.32,-.18],[1.2,.32,-.18],[2.6,-.18,.16]],H:[[0,.3,-.4],[1.2,.3,-.4],[2.4,.26,0]],R:[[0,.4,-.3],[1.2,.4,-.3],[2.8,-.42,.36]]},
+ fx:[{a:.6,b:8.6,type:'sline',p:'H',w:.1,hits:[5,6.2,7.4],cov:'T'}],
+ cap:[[0,'Silent Eight resolved: everyone behind the boss in the middle'],[.6,'Boss casts Fangs of the Underworld: stack line marker on the healer'],[1.2,'Healer moves just east of the boss so the line points east, away from the group'],[2.4,'Melee and ranged go to the south-west of the boss, away from the line (melee close, ranged further out)'],[2.6,'Paladin tank puts Cover on the healer and holds it for the whole mechanic'],[4.2,'Paladin mitigates before the first hit'],[5,'Hit 1: Cover sends the damage to the paladin'],[6.2,'Hit 2'],[7.4,'Hit 3']]},
+{id:'mq2',t:'Malefic Quartering 2',note:'Opens with a cone dodge: the front and back 90° cones go off first, then the left and right ones. Start beside the boss, then step in front of or behind her once the first cones go off. Next, every player gets a line AoE attached to them. Look at your line: if it overlaps another player line through the boss, go to your right, boss relative (facing her). Everyone else goes to their left. Partners always share the same vuln pattern: tank with healer, melee with ranged. Which pair gets north and south and which gets east and west can change; here tank and healer have north and south, melee and ranged east and west. The big wall crescents shoot down their lanes and land on your open hole. Brown corner squares are always unsafe.',dur:17.6,grid4:1,
+ boss:[[0,0,0]],face:Math.PI/2,mal:[0,13.2,14.49,{T:'NS',H:'NS',M:'EW',R:'EW'}],
+ P:{T:[[0,-.12,-.12],[1.6,-.12,-.12],[2.6,-.38,-.08],[3.25,-.38,-.08],[3.95,-.08,-.38],[4.3,-.08,-.38],[5.4,0,-.3],[9.84,0,-.3],[12.16,-.82,.3],[13.6,-.82,.3],[14.6,-.25,.25]],
+    H:[[0,.12,.12],[1.6,.12,.12],[2.6,.38,.08],[3.25,.38,.08],[3.95,.08,.38],[4.3,.08,.38],[5.4,0,.3],[9.84,0,.3],[12.16,.84,-.25],[13.6,.84,-.25],[14.6,.25,-.25]],
+    M:[[0,.12,-.12],[1.6,.12,-.12],[2.6,.38,-.08],[3.25,.38,-.08],[3.95,.08,-.38],[4.3,.08,-.38],[5.4,.3,0],[9.84,.3,0],[12.16,.25,.75],[13.6,.25,.75],[14.6,.25,.25]],
+    R:[[0,-.12,.12],[1.6,-.12,.12],[2.6,-.38,.08],[3.25,-.38,.08],[3.95,-.08,.38],[4.3,-.08,.38],[5.4,-.3,0],[9.84,-.3,0],[12.16,-.25,-.75],[13.6,-.25,-.75],[14.6,-.25,-.25]]},
+ fx:[{a:13.2,b:99,type:'puddle',x0:-1,y0:0,x1:-0.5,y1:0.5},{a:13.2,b:99,type:'puddle',x0:0.5,y0:-0.5,x1:1,y1:0},{a:13.2,b:99,type:'puddle',x0:0,y0:0.5,x1:0.5,y1:1},{a:13.2,b:99,type:'puddle',x0:-0.5,y0:-1,x1:0,y1:-0.5},{a:0.52,b:4.01,fa:3.11,type:'cone',angs:[Math.PI/2,-Math.PI/2],n:1},{a:1.52,b:5.01,fa:4.11,type:'cone',angs:[0,Math.PI],n:2},
+     {a:0,b:17.6,type:'rect',x0:-1,y0:-1,x1:-.5,y1:0,col:BRN},{a:0,b:17.6,type:'rect',x0:-1,y0:.5,x1:0,y1:1,col:BRN},{a:0,b:17.6,type:'rect',x0:.5,y0:0,x1:1,y1:1,col:BRN},{a:0,b:17.6,type:'rect',x0:0,y0:-1,x1:1,y1:-.5,col:BRN},
+     {a:6.47,b:15.79,fa:13.2,type:'arrow',d:'S',c:-.25,nd:1},{a:6.47,b:15.79,fa:13.2,type:'arrow',d:'W',c:-.25,nd:1},{a:6.47,b:15.79,fa:13.2,type:'arrow',d:'N',c:.25,nd:1},{a:6.47,b:15.79,fa:13.2,type:'arrow',d:'E',c:.25,nd:1},
+     {a:7.51,b:15.79,fa:13.2,type:'aline',p:'T',sx:.26,sy:-1,ax:'v',col:'130,40,170',cres:1},{a:7.51,b:15.79,fa:13.2,type:'aline',p:'H',sx:-1,sy:-.25,ax:'h',col:'130,40,170',cres:1},
+     {a:7.51,b:15.79,fa:13.2,type:'aline',p:'M',sx:1,sy:.22,ax:'h',col:'40,170,70',cres:1},{a:7.51,b:15.79,fa:13.2,type:'aline',p:'R',sx:-.28,sy:1,ax:'h',col:'40,170,70',cres:1}],
+ cap:[[0,'The boss opens with two sets of 90° cones while the vuln circles drop in. Partners share a pattern: here tank and healer vuln north and south, melee and ranged vuln east and west'],[0.52,'Front and back cones (1) appear'],[1.52,'A second later, left and right cones (2) appear'],[1.6,'Go into the left and right cone areas: they go off second, so they are safe for now'],[3.11,'Front and back cones go off'],[3.25,'Front and back are now safe: move into them before the left and right cones go off'],[4.11,'Left and right cones go off'],[4.3,'Spread to cardinals for Malefic Quartering 2'],[6.47,'Stand at the cardinals around the boss, vuln side facing her'],[7.51,'A line AoE attaches to each player from a small crescent on the wall'],[8.54,'Big wall crescents and their conveyor arrows mark the lanes; your safe spot is the lane your hole can face'],[9.84,'Look at your line: if it overlaps another player line through the boss (here tank and healer), go to your right, boss relative. Everyone else (melee and ranged) goes to their left'],[12.16,'Tank to the west wall, healer to the east wall, melee to the south wall, ranged to the north wall'],[13.2,'Big crescents shoot down their lanes and small crescents race along each line into the player; every hit lands on an empty hole'],[13.6,'Each player leaves an AoE puddle filling their square: step out into the inner squares; those outer squares stay unsafe until the MQ3 tethers']]},
+{id:'far-again',t:'Far or Near From Heaven (after MQ2)',note:'The MQ2 puddles stay on the floor through this. Right after MQ2 the boss casts one version again, either Far or Near From Heaven; regroup in the middle and resolve it the same way. Braindead strat: waymarks A, D and C sit in a line through the middle. The number of swords around the boss is how many players stack at A. This example is Far with one sword: prey alone to A, one dot (donut) to D with the unmarked player, two dots (spread) to C. If it is Near, the dot jobs swap: two dots (donut) to D, one dot (spread) to C. If there are two swords, the unmarked player joins the prey at A.',dur:13,grid4:1,jump:[8.8,9.6],swords:1,
+ boss:[[0,0,0],[.4,0,0],[2,0,-.62],[8.8,0,-.62],[9.6,0,-.35]],face:Math.PI/2,
+ P:{T:[[0,-.25,.25],[.4,-.25,.25],[2,-.08,-.06],[3.6,-.08,-.06],[6,0,0]],H:[[0,.25,-.25],[.4,.25,-.25],[2,.08,-.06],[3.6,.08,-.06],[6,0,-.35]],M:[[0,.25,.25],[.4,.25,.25],[2,-.08,.08],[3.6,-.08,.08],[6,0,.38]],R:[[0,-.25,-.25],[.4,-.25,-.25],[2,.08,.08],[3.6,.08,.08],[6,.12,0]]},
+ tri:[2.6,'H'],dots:[2.6,{T:1,M:2}],
+ fx:[{a:-1,b:99,type:'puddle',x0:-1,y0:0,x1:-0.5,y1:0.5},{a:-1,b:99,type:'puddle',x0:0.5,y0:-0.5,x1:1,y1:0},{a:-1,b:99,type:'puddle',x0:0,y0:0.5,x1:0.5,y1:1},{a:-1,b:99,type:'puddle',x0:-0.5,y0:-1,x1:0,y1:-0.5},{a:0,b:13,type:'rect',x0:-1,y0:-1,x1:-.5,y1:0,col:BRN},{a:0,b:13,type:'rect',x0:-1,y0:.5,x1:0,y1:1,col:BRN},{a:0,b:13,type:'rect',x0:.5,y0:0,x1:1,y1:1,col:BRN},{a:0,b:13,type:'rect',x0:0,y0:-1,x1:1,y1:-.5,col:BRN},{a:7,b:8.6,type:'donut',x:0,y:0,r0:.455,r1:3,col:RED},{a:9.6,b:10.6,type:'circle',x:0,y:-.35,r:.16,col:OR},{a:10.8,b:12.4,type:'circle',x:0,y:0.38,r:.46,col:BLU}],
+ cap:[[0,'MQ2 resolved: everyone regroups in the middle as the boss moves north'],[0.2,'The four MQ2 puddles are still on the floor: keep out of those squares'],[2,'Far From Heaven with one sword around the boss: one player stacks at A (two swords would mean two at A)'],[2.6,'Markers: one dot, two dots, prey triangle; one player unmarked'],[3.6,'One dot (donut) to D with the unmarked player, two dots (spread) to C, prey alone to A'],[7,'One dot donut goes off on D: A, D and C are all inside the safe hole'],[9.6,'Boss jumps onto the prey at A'],[10.8,'Two dot spread goes off on C']]},
+{id:'mq3',t:'Malefic Quartering 3',note:'Everyone has their own vuln pattern to resolve. The boss opens with the cones again (left and right, then front and back), then a frontal cleave at a random player: dodge them while finding your safe spot in the center. Rounds 1 and 2: four arrow cleaves cross the 4x4 grid, one in each direction; stand in the inner square where both arrows hitting you land on your open quarters. After the second round, the boss attaches an ungrabbable tether to one of your open holes and adds a third vuln there. The MQ2 puddles clear from the outer tiles: find the outer tile where the only arrow hitting you lands on your one untouched hole. Finally the boss casts from her body, with cones going off all around her at once: point your hole toward the boss. Arrow layouts for rounds 2 and 3 are examples. Brown corner squares are always unsafe.',dur:36.4,grid4:1,
+ boss:[[0,0,0]],face:Math.PI/2,faceK:[[0,Math.PI/2,0],[5,Math.PI/2,0],[5.6,Math.atan2(-.08,.38),0]],
+ mq:{t0:.4,t1:36,ta:29,tt:[23,25],fires:[14,21,29.2],base:{T:['N','E'],M:['E','S'],H:['S','W'],R:['W','N']},add:{T:'S',M:'W',H:'N',R:'E'}},
+ P:{T:[[0,-.06,-.22],[2,-.06,-.22],[3,-.08,-.38],[3.8,-.08,-.38],[4.4,-.38,-.08],[8.6,-.38,-.08],[9.4,-.06,-.22],[11.4,-.06,-.22],[13.8,-.25,.25],[18.4,-.25,.25],[20.8,-.25,-.25],[26.4,-.25,-.25],[27.6,-.3,.25],[29,-.75,.25],[30.6,-.75,.25],[32.2,.38,.05]],
+    M:[[0,.22,-.06],[2,.22,-.06],[3,.08,-.38],[3.8,.08,-.38],[4.4,.38,-.08],[6,.38,-.08],[7,-.3,-.25],[8.6,-.3,-.25],[9.4,.22,-.06],[11.4,.22,-.06],[13.8,.25,.25],[18.4,.25,.25],[20.8,.25,-.25],[26.4,.25,-.25],[27.6,-.25,-.3],[29,-.25,-.75],[30.6,-.25,-.75],[32.2,-.05,.38]],
+    H:[[0,.06,.22],[2,.06,.22],[3,.08,.38],[3.8,.08,.38],[4.4,.38,.08],[6,.38,.08],[7,-.3,.25],[8.6,-.3,.25],[9.4,.06,.22],[11.4,.06,.22],[13.8,.25,-.25],[18.4,.25,-.25],[20.8,.25,.25],[26.4,.25,.25],[27.6,.3,-.25],[29,.75,-.25],[30.6,.75,-.25],[32.2,-.38,-.05]],
+    R:[[0,-.22,.06],[2,-.22,.06],[3,-.08,.38],[3.8,-.08,.38],[4.4,-.38,.08],[8.6,-.38,.08],[9.4,-.22,.06],[11.4,-.22,.06],[13.8,-.25,-.25],[18.4,-.25,-.25],[20.8,-.25,.25],[26.4,-.25,.25],[27.6,.25,.3],[29,.25,.75],[30.6,.25,.75],[32.2,.05,-.38]]},
+ fx:[{a:-1,b:24,type:'puddle',x0:-1,y0:0,x1:-0.5,y1:0.5},{a:-1,b:24,type:'puddle',x0:0.5,y0:-0.5,x1:1,y1:0},{a:-1,b:24,type:'puddle',x0:0,y0:0.5,x1:0.5,y1:1},{a:-1,b:24,type:'puddle',x0:-0.5,y0:-1,x1:0,y1:-0.5},{a:.8,b:4.3,fa:3.6,type:'cone',angs:[0,Math.PI],n:1},{a:1.8,b:5.3,fa:4.6,type:'cone',angs:[Math.PI/2,-Math.PI/2],n:2},{a:5.6,b:8.6,type:'cleave',x:0,y:0,ang:0,fa:7.6},
+     {a:0,b:36.4,type:'rect',x0:-1,y0:-1,x1:-.5,y1:0,col:BRN},{a:0,b:36.4,type:'rect',x0:-1,y0:.5,x1:0,y1:1,col:BRN},{a:0,b:36.4,type:'rect',x0:.5,y0:0,x1:1,y1:1,col:BRN},{a:0,b:36.4,type:'rect',x0:0,y0:-1,x1:1,y1:-.5,col:BRN},
+     {a:9,b:16,fa:14,type:'arrow',d:'W',c:-0.25},{a:9,b:16,fa:14,type:'arrow',d:'E',c:0.25},{a:9,b:16,fa:14,type:'arrow',d:'N',c:-0.25},{a:9,b:16,fa:14,type:'arrow',d:'S',c:0.25},{a:16,b:23,fa:21,type:'arrow',d:'W',c:0.25},{a:16,b:23,fa:21,type:'arrow',d:'E',c:-0.25},{a:16,b:23,fa:21,type:'arrow',d:'N',c:-0.25},{a:16,b:23,fa:21,type:'arrow',d:'S',c:0.25},{a:24,b:31.2,fa:29.2,type:'arrow',d:'W',c:-0.25},{a:24,b:31.2,fa:29.2,type:'arrow',d:'E',c:0.25},{a:24,b:31.2,fa:29.2,type:'arrow',d:'N',c:0.25},{a:24,b:31.2,fa:29.2,type:'arrow',d:'S',c:-0.25},{a:30,b:36.4,fa:34,type:'ocone',angs:[0,Math.PI/2,Math.PI,-Math.PI/2]}],
+ cap:[[0,'Everyone gets their own MQ3 vuln pattern to resolve'],[0.2,'The four MQ2 puddles are still on the floor until the round 3 tethers'],[0.4,'X-split circles, two red quarters each, all different: tank NE, melee SE, healer SW, ranged NW'],[0.8,'Left and right cones (1) appear'],[1.8,'A second later, front and back cones (2) appear'],[2,'Go into the front and back cone areas: they go off second, so they are safe for now'],[3.6,'Left and right cones go off'],[3.8,'Move into the left and right areas before the front and back cones go off'],[4.6,'Front and back cones go off'],[5,'Boss turns toward a random player (here the melee) for a frontal cleave'],[5.6,'180° cleave telegraph in front of the boss'],[6,'Dodge behind the boss while heading for your safe spot in the center'],[7.6,'Cleave goes off'],[8,'4x4 grid: rows 1 to 4 from the bottom, columns 1 to 4 from the left. Brown pairs of squares at each corner are always unsafe'],[8.6,'Regroup in the middle for MQ3'],[9,'Round 1 arrows: west on row 3, east on row 2, north up column 2, south down column 3; a red crescent waits on the wall at the start of each'],[11.4,'Take the inner square where both arrows hit your open half'],[14,'Everyone is in place: each wall crescent shoots across in its arrow direction, leaving a fading red trail'],[16,'Round 2 arrows: west and east swap rows'],[18.4,'Move to your new inner square'],[21,'Round 2 fires'],[23,'After the second round the boss attaches an ungrabbable tether to one of your open holes; the pulsing green quarter is where the third vuln lands'],[24,'Round 3 arrows: north and south swap columns'],[24,'The MQ2 puddles clear from the outer tiles'],[25,'Tethers drop. Treat green as red: one untouched hole left (tank W, melee N, healer E, ranged S)'],[26.4,'Find the outer tile where the only arrow hitting you lands on your untouched hole'],[29,'In place: the green quarter turns into the third red vuln'],[29.2,'Round 3 fires'],[30,'The boss casts from her body: cones all around her at once, with arrows pointing out to every wall'],[30.6,'Point your hole toward the boss: tank east of her, melee south, healer west, ranged north'],[34,'The crescents shoot outward from the boss; everyone takes one hit on their open quarter']]},
+{id:'fangs-again',t:'Fangs of the Underworld (after MQ3)',note:'Right after MQ3 the boss casts Fangs of the Underworld again. Resolve it the same way: stack line marker on the healer, everyone runs straight from their MQ3 square to C, stacks inside the line and takes the three hits together.',dur:9.5,grid4:1,
+ boss:[[0,0,0]],face:Math.PI/2,faceP:'H',
+ P:{T:[[0,-.75,.25],[1.2,-.75,.25],[3.4,-.04,.43]],M:[[0,-.25,-.75],[1.2,-.25,-.75],[3.4,.04,.43]],H:[[0,.75,-.25],[1.2,.75,-.25],[3.4,0,.36]],R:[[0,.25,.75],[1.2,.25,.75],[3.4,0,.5]]},
+ fx:[{a:0,b:9.5,type:'rect',x0:-1,y0:-1,x1:-.5,y1:0,col:BRN},{a:0,b:9.5,type:'rect',x0:-1,y0:.5,x1:0,y1:1,col:BRN},{a:0,b:9.5,type:'rect',x0:.5,y0:0,x1:1,y1:1,col:BRN},{a:0,b:9.5,type:'rect',x0:0,y0:-1,x1:1,y1:-.5,col:BRN},{a:.6,b:8.6,type:'sline',p:'H',w:.1,hits:[5,6.2,7.4]}],
+ cap:[[0,'MQ3 resolved: everyone is on their outer square'],[.6,'Boss casts Fangs of the Underworld again: stack line marker on the healer'],[1.2,'Everyone runs straight to C with the healer'],[3.4,'Stack on C, all inside the line'],[5,'Line hit 1'],[6.2,'Line hit 2'],[7.4,'Line hit 3']]},
+{id:'steelsbreath',t:'Proximity Meteor and Rocks',note:'The unsafe corner squares are gone. A proximity meteor marker appears in the top right corner while rocks rain down in two sets of AoEs: dodge them and work your way to the opposite side from the meteor. Two small AoE circles mark where the rocks will land. Once the meteor goes off, go back to the middle and stand in your set positions so the chains are easy to read. When the chains appear, check who you are tethered to and run away from your partner, to a corner between the two rocks. In this example, supports go to the north-east corner and DPS to the south-west corner. If the chains pair support with support or DPS with DPS, the tank and melee flex and swap sides. Drop your puddle in the corner, then run back toward a rock for the safe zone. The puddles become star AoEs; dropping them in the corners keeps the star lines from hitting the rocks.',dur:14.4,grid4:1,chain:[8.6,['T','R'],['M','H']],chainB:9.9,swirl:[6.6,10.8],
+ boss:[[0,0,0]],face:Math.PI/2,
+ P:{T:[[0,-0.04,0.43],[1.2,-0.04,0.43],[2.2,-0.25,0.45],[2.9,-0.25,0.45],[3.6,-0.3,0.4],[4.6,-0.3,0.4],[5.2,-0.2,0.2],[7,-0.2,0.2],[8.6,0.247,-0.177],[9.2,0.247,-0.177],[10.6,.82,-.78],[11.4,.82,-.78],[12.6,.18,.18]],M:[[0,0.04,0.43],[1.2,0.04,0.43],[2.2,-0.3,0.3],[2.9,-0.3,0.3],[3.6,-0.4,0.5],[4.6,-0.4,0.5],[5.2,-0.3,0.2],[7,-0.3,0.2],[8.6,0.092,-0.163],[9.2,0.092,-0.163],[10.6,-.78,.82],[11.4,-.78,.82],[12.6,.19,.23]],H:[[0,0,0.36],[1.2,0,0.36],[2.2,-0.4,0.6],[2.9,-0.4,0.6],[3.6,-0.3,0.55],[4.6,-0.3,0.55],[5.2,-0.2,0.3],[7,-0.2,0.3],[8.6,-0.092,0.163],[9.2,-0.092,0.163],[10.6,.78,-.82],[11.4,.78,-.82],[12.6,.23,.19]],R:[[0,0,0.5],[1.2,0,0.5],[2.2,-0.45,0.4],[2.9,-0.45,0.4],[3.6,-0.4,0.35],[4.6,-0.4,0.35],[5.2,-0.3,0.3],[7,-0.3,0.3],[8.6,-0.276,0.205],[9.2,-0.276,0.205],[10.6,-.82,.78],[11.4,-.82,.78],[12.6,.23,.24]]},
+ fx:[{a:.6,b:8.2,fa:6.2,type:'pmet',x:.75,y:-.75},{a:10.8,b:14,ta:11.6,fa:13.2,type:'aster',hw:.16,pr:.25,x:.8,y:-.8},{a:10.8,b:14,ta:11.6,fa:13.2,type:'aster',hw:.16,pr:.25,x:.8,y:-.8},{a:10.8,b:14,ta:11.6,fa:13.2,type:'aster',hw:.16,pr:.25,x:-.8,y:.8},{a:10.8,b:14,ta:11.6,fa:13.2,type:'aster',hw:.16,pr:.25,x:-.8,y:.8},{a:2.9,b:5.6,fa:4.9,type:'fall',x:-.4,y:-.35,r:.14},{a:2.9,b:5.6,fa:4.9,type:'fall',x:.42,y:.38,r:.14},...rocks(4.9,14.4,[[-.4,-.35],[.42,.38]]),
+     {a:1.0,b:3.3,fa:2.6,type:'fall',x:0.5,y:-1,r:0.5},{a:1,b:3.3,fa:2.6,type:'fall',x:0.2,y:-0.125,r:.25},{a:1,b:3.3,fa:2.6,type:'fall',x:0.5,y:-0.125,r:.25},{a:1,b:3.3,fa:2.6,type:'fall',x:0,y:0.75,r:.25},{a:1,b:3.3,fa:2.6,type:'fall',x:0.3,y:0.75,r:.25},{a:1.0,b:3.3,fa:2.6,type:'fall',x:-0.65,y:-0.5,r:0.5},{a:1.0,b:3.3,fa:2.6,type:'fall',x:1,y:0.5,r:0.5},{a:1.0,b:3.3,fa:2.6,type:'fall',x:-0.4,y:0.1,r:0.12},{a:1.0,b:3.3,fa:2.6,type:'fall',x:-0.8,y:0.8,r:0.12},{a:1.0,b:3.3,fa:2.6,type:'fall',x:0,y:0.1,r:0.12},{a:1.0,b:3.3,fa:2.6,type:'fall',x:-0.7,y:0.4,r:0.12},{a:2.8,b:5.1,fa:4.4,type:'fall',x:-1,y:.25,r:.5},{a:2.8,b:5.1,fa:4.4,type:'fall',x:.65,y:.125,r:.5},{a:2.8,b:5.1,fa:4.4,type:'fall',x:.125,y:-.6,r:.25},{a:2.8,b:5.1,fa:4.4,type:'fall',x:0,y:0.25,r:.25},{a:2.8,b:5.1,fa:4.4,type:'fall',x:-0.312,y:-0.14,r:.25},{a:2.8,b:5.1,fa:4.4,type:'fall',x:-0.625,y:-0.531,r:.25},{a:2.8,b:5.1,fa:4.4,type:'fall',x:-1,y:-1,r:.5}],
+ cap:[[0,'Proximity Meteor and Rocks: the unsafe corners are gone'],[.6,'Proximity meteor marker appears in the top right corner: a circle inside a triangle'],[1,'Set 1 AoEs: big circles on the walls, two Venn pairs of tile-size circles and small ones. Dodge them and head for the opposite side from the meteor (south-west)'],[2.6,'Set 1 lands'],[2.8,'Set 2 AoEs: big circles, a line of three tile-size circles from C and one above A. Keep dodging toward the side opposite the meteor'],[2.9,'Two small falling-rock AoE circles appear where the MQ4 rocks will spawn'],[4.4,'Set 2 lands'],[4.6,'Group up on the opposite side from the meteor, the tile just south-west of the boss'],[4.9,'After 2 seconds the small circles land and the two rocks spawn, while the group is moving away from the meteor'],[6.2,'The proximity meteor goes off'],[6.6,'Purple swirls appear around every player'],[7,'Go back to the middle and stand in your set positions: a tight line with a slight zig-zag so the chains are easy to read'],[8.6,'The chains appear. Check who you are tethered to (here tank to ranged and melee to healer)'],[9.2,'Run away from your partner to a corner between the two rocks. In this example, supports (tank, healer) go to the north-east corner and DPS (melee, ranged) to the south-west corner. If the chains pair support with support or DPS with DPS, tank and melee flex and swap'],[9.9,'The chains stretch and snap'],[10.8,'Drop your puddle in the corner: each pair stacks theirs on top of each other'],[11.4,'Run back toward a rock for the safe zone (here everyone groups just inside the south-east rock)'],[11.6,'The puddles turn into star AoEs; from the corners their lines miss both rocks'],[13.2,'The star AoEs go off']]},
+{id:'mq4-dodge',t:'Malefic Quartering 4: dodge',note:'Same idea as MQ3, but there are no unsafe tiles this time and the two rocks stay on the field. Each rock sits on a small AoE circle you cannot step in. Everyone gets a new X-split circle with three red vuln quarters and one open hole; the patterns change every time. The X-split circles show before the cones. She does the cones again: left and right first, then front and back, so stand in front of or behind her, then move to her left or right side. Then four big arrow lanes appear, each two tiles wide and covering half the arena, so every spot is crossed by one horizontal and one vertical crescent. Hide behind a rock to block one crescent and take the other on your open hole. This happens 4 times with the lanes switching halves each round. The lane layouts shown are examples.',dur:24.6,
+ boss:[[0,0,0]],face:Math.PI/2,
+ mq:{t0:.4,t1:23.4,ta:1e9,fires:[9.0,13.2,17.4,21.6],base:{T:['N','E','S'],M:['E','S','W'],H:['S','W','N'],R:['W','N','E']},add:{}},
+ P:{T:[[0,.18,.18],[1.4,.18,.18],[2.6,-.08,.38],[4.1,-.08,.38],[5,-.24,.08],[6.2,-.24,.08],[7.8,-0.4,0.1],[10.2,-0.4,0.1],[11.6,-0.4,-0.1],[14.4,-0.4,-0.1],[15.8,-0.4,-0.6],[18.6,-0.4,-0.6],[20.0,0.42,0.6]],
+    M:[[0,.23,.19],[1.4,.23,.19],[2.6,-.08,-.38],[4.1,-.08,-.38],[5,-.24,-.08],[6.2,-.24,-.08],[7.8,-0.65,-0.35],[10.2,-0.65,-0.35],[11.6,-0.1,-0.35],[14.4,-0.1,-0.35],[15.8,0.1,-0.35],[18.6,0.1,-0.35],[20.0,0.65,0.38]],
+    H:[[0,.19,.23],[1.4,.19,.23],[2.6,.08,-.38],[4.1,.08,-.38],[5,.24,-.08],[6.2,.24,-.08],[7.8,0.42,-0.1],[10.2,0.42,-0.1],[11.6,0.42,0.1],[14.4,0.42,0.1],[15.8,0.42,0.6],[18.6,0.42,0.6],[20.0,-0.4,-0.6]],
+    R:[[0,.23,.24],[1.4,.23,.24],[2.6,.08,.38],[4.1,.08,.38],[5,.24,.08],[6.2,.24,.08],[7.8,0.65,0.38],[10.2,0.65,0.38],[11.6,0.1,0.38],[14.4,0.1,0.38],[15.8,-0.1,0.38],[18.6,-0.1,0.38],[20.0,-0.65,-0.35]]},
+ fx:[...rocks(0,23.3,[[-.4,-.35],[.42,.38]]),{a:23.3,b:24.3,type:'rockboom',x:-.4,y:-.35},{a:23.3,b:24.3,type:'rockboom',x:.42,y:.38},{a:5.6,b:10.6,fa:9.0,type:'arrow',d:'W',c:-0.5,w:1},{a:5.6,b:10.6,fa:9.0,type:'arrow',d:'E',c:0.5,w:1},{a:5.6,b:10.6,fa:9.0,type:'arrow',d:'N',c:0.5,w:1},{a:5.6,b:10.6,fa:9.0,type:'arrow',d:'S',c:-0.5,w:1},{a:5.6,b:9.0,type:'rshadow',x:-0.4,y:-0.35,d:'W'},{a:5.6,b:9.0,type:'rshadow',x:-0.4,y:-0.35,d:'S'},{a:5.6,b:9.0,type:'rshadow',x:0.42,y:0.38,d:'E'},{a:5.6,b:9.0,type:'rshadow',x:0.42,y:0.38,d:'N'},{a:9.8,b:14.8,fa:13.2,type:'arrow',d:'W',c:0.5,w:1},{a:9.8,b:14.8,fa:13.2,type:'arrow',d:'E',c:-0.5,w:1},{a:9.8,b:14.8,fa:13.2,type:'arrow',d:'N',c:0.5,w:1},{a:9.8,b:14.8,fa:13.2,type:'arrow',d:'S',c:-0.5,w:1},{a:9.8,b:13.2,type:'rshadow',x:-0.4,y:-0.35,d:'E'},{a:9.8,b:13.2,type:'rshadow',x:-0.4,y:-0.35,d:'S'},{a:9.8,b:13.2,type:'rshadow',x:0.42,y:0.38,d:'W'},{a:9.8,b:13.2,type:'rshadow',x:0.42,y:0.38,d:'N'},{a:14.0,b:19.0,fa:17.4,type:'arrow',d:'W',c:0.5,w:1},{a:14.0,b:19.0,fa:17.4,type:'arrow',d:'E',c:-0.5,w:1},{a:14.0,b:19.0,fa:17.4,type:'arrow',d:'N',c:-0.5,w:1},{a:14.0,b:19.0,fa:17.4,type:'arrow',d:'S',c:0.5,w:1},{a:14.0,b:17.4,type:'rshadow',x:-0.4,y:-0.35,d:'E'},{a:14.0,b:17.4,type:'rshadow',x:-0.4,y:-0.35,d:'N'},{a:14.0,b:17.4,type:'rshadow',x:0.42,y:0.38,d:'W'},{a:14.0,b:17.4,type:'rshadow',x:0.42,y:0.38,d:'S'},{a:18.2,b:23.2,fa:21.6,type:'arrow',d:'W',c:-0.5,w:1},{a:18.2,b:23.2,fa:21.6,type:'arrow',d:'E',c:0.5,w:1},{a:18.2,b:23.2,fa:21.6,type:'arrow',d:'N',c:-0.5,w:1},{a:18.2,b:23.2,fa:21.6,type:'arrow',d:'S',c:0.5,w:1},{a:18.2,b:21.6,type:'rshadow',x:-0.4,y:-0.35,d:'W'},{a:18.2,b:21.6,type:'rshadow',x:-0.4,y:-0.35,d:'N'},{a:18.2,b:21.6,type:'rshadow',x:0.42,y:0.38,d:'E'},{a:18.2,b:21.6,type:'rshadow',x:0.42,y:0.38,d:'S'},{a:1,b:4.7,fa:4,type:'cone',angs:[0,Math.PI],n:1},{a:2,b:6.1,fa:5.4,type:'cone',angs:[Math.PI/2,-Math.PI/2],n:2},
+     ],
+ cap:[[0,'The two rocks stay on the field; there are no unsafe tiles this time'],[0.4,'New X-split circles: three red vulns and one open hole each'],[1,'Left and right cones (1) appear'],[1.4,'Go into the front and back cone areas: they go off second, so they are safe for now'],[2,'A second later, front and back cones (2) appear'],[4,'Left and right cones go off'],[4.1,'Move into the left and right areas before the front and back cones go off'],[5.4,'Front and back cones go off'],[5.6,'Round 1: west crescent across the top half, east across the bottom, north up the right, south down the left. Grey strips behind the rocks are blocked'],[6,'Hide in a rock shadow from one crescent and take the other on your open hole'],[9,'Round 1 fires'],[9.8,'Round 2: west crescent across the bottom half, east across the top, north up the right, south down the left. Grey strips behind the rocks are blocked'],[10.2,'Hide in a rock shadow from one crescent and take the other on your open hole'],[13.2,'Round 2 fires'],[14,'Round 3: west crescent across the bottom half, east across the top, north up the left, south down the right. Grey strips behind the rocks are blocked'],[14.4,'Hide in a rock shadow from one crescent and take the other on your open hole'],[17.4,'Round 3 fires'],[18.2,'Round 4: west crescent across the top half, east across the bottom, north up the left, south down the right. Grey strips behind the rocks are blocked'],[18.6,'Hide in a rock shadow from one crescent and take the other on your open hole'],[21.6,'Round 4 fires'],[23.3,'MQ4 is over: both rocks break apart into dust. No damage']]},
+{id:'fangs-mq4',t:'Fangs of the Underworld (after MQ4)',note:'Right after MQ4 the boss casts Fangs of the Underworld again. Resolve it the same way: stack line marker on the healer, everyone runs from their last rock spot to C, stacks inside the line and takes the three hits together.',dur:9.5,
+ boss:[[0,0,0]],face:Math.PI/2,faceP:'H',
+ P:{T:[[0,.42,.6],[1.2,.42,.6],[3.4,-.04,.43]],M:[[0,.6,.38],[1.2,.6,.38],[3.4,.04,.43]],H:[[0,-.4,-.6],[1.2,-.4,-.6],[3.4,0,.36]],R:[[0,-.6,-.35],[1.2,-.6,-.35],[3.4,0,.5]]},
+ fx:[{a:.6,b:8.6,type:'sline',p:'H',w:.1,hits:[5,6.2,7.4]}],
+ cap:[[0,'MQ4 resolved: everyone is at their last rock spot'],[.6,'Boss casts Fangs of the Underworld again: stack line marker on the healer'],[1.2,'Everyone runs to C with the healer'],[3.4,'Stack on C, all inside the line'],[5,'Line hit 1'],[6.2,'Line hit 2'],[7.4,'Line hit 3']]},
+{id:'enrage',t:'Malefic Quartering: Enrage',note:'The enrage. Red crescents fall from the sky until every side of every X-split circle is red and everyone is fully vulnerable. Then she casts the cones all around her at once, with arrow sheets pointing out toward every wall. There is no safe spot: after the enrage cast, everyone dies. The fight has to end before this.',dur:11.6,
+ boss:[[0,0,0]],face:Math.PI/2,dead:8.7,
+ mq:{t0:.4,t1:11.4,ta:1e9,fires:[8.6],base:{T:[],M:[],H:[],R:[]},add:{},seq:{T:[[1.9,'N'],[2.65,'E'],[3.4,'S'],[4.15,'W']],M:[[2.02,'N'],[2.77,'E'],[3.52,'S'],[4.27,'W']],H:[[2.14,'N'],[2.89,'E'],[3.64,'S'],[4.39,'W']],R:[[2.26,'N'],[3.01,'E'],[3.76,'S'],[4.51,'W']]}},
+ P:{T:[[0,-.04,.43],[.4,-.04,.43],[1.1,-.45,.45]],M:[[0,.04,.43],[.4,.04,.43],[1.1,-.15,.5]],H:[[0,0,.36],[.4,0,.36],[1.1,.15,.5]],R:[[0,0,.5],[.4,0,.5],[1.1,.45,.45]]},
+ fx:[{a:1.2,b:2.3,fa:1.9,type:'fcres',x:-0.45,y:0.45,d:'N'},{a:1.32,b:2.42,fa:2.02,type:'fcres',x:-0.15,y:0.5,d:'N'},{a:1.44,b:2.54,fa:2.14,type:'fcres',x:0.15,y:0.5,d:'N'},{a:1.56,b:2.66,fa:2.26,type:'fcres',x:0.45,y:0.45,d:'N'},{a:1.95,b:3.05,fa:2.65,type:'fcres',x:-0.45,y:0.45,d:'E'},{a:2.07,b:3.17,fa:2.77,type:'fcres',x:-0.15,y:0.5,d:'E'},{a:2.19,b:3.29,fa:2.89,type:'fcres',x:0.15,y:0.5,d:'E'},{a:2.31,b:3.41,fa:3.01,type:'fcres',x:0.45,y:0.45,d:'E'},{a:2.7,b:3.8,fa:3.4,type:'fcres',x:-0.45,y:0.45,d:'S'},{a:2.82,b:3.92,fa:3.52,type:'fcres',x:-0.15,y:0.5,d:'S'},{a:2.94,b:4.04,fa:3.64,type:'fcres',x:0.15,y:0.5,d:'S'},{a:3.06,b:4.16,fa:3.76,type:'fcres',x:0.45,y:0.45,d:'S'},{a:3.45,b:4.55,fa:4.15,type:'fcres',x:-0.45,y:0.45,d:'W'},{a:3.57,b:4.67,fa:4.27,type:'fcres',x:-0.15,y:0.5,d:'W'},{a:3.69,b:4.79,fa:4.39,type:'fcres',x:0.15,y:0.5,d:'W'},{a:3.81,b:4.91,fa:4.51,type:'fcres',x:0.45,y:0.45,d:'W'},{a:4.6,b:11.6,fa:8.6,type:'ocone',nc:1,angs:[0,Math.PI/2,Math.PI,-Math.PI/2]}],
+ cap:[[0,'Malefic Quartering: Enrage'],[.4,'Fresh blank X-split circles; everyone spreads out a little'],[1.2,'Red crescents fall from the sky'],[4.6,'Fully vulnerable. The cones go up all around the boss, with arrow sheets pointing out to every wall'],[8.6,'The enrage cast goes off: no safe spot, everyone dies']]}
+];
+// vulns arrive as spinning crescents falling from the sky, one side per hit
+for(const s of S){let list=null,t0=0;if(s.noFall)continue;
+ if(s.mal){t0=s.mal[0];list={};for(const k in s.mal[3])list[k]=[...s.mal[3][k]];}
+ else if(s.mq&&!s.mq.seq){t0=s.mq.t0;list=s.mq.base;}
+ if(!list)continue;const seq={};
+ ['T','M','H','R'].forEach((k,i)=>(list[k]||[]).forEach((d,j)=>{const fa=+(t0+.9+j*.55+i*.1).toFixed(2);(seq[k]=seq[k]||[]).push([fa,d]);s.fx.push({a:fa-.7,b:fa+.4,fa,type:'fcres',p:k,d});}));
+ if(s.mal)s.malT=seq;else{s.mq.seq=seq;s.mq.base={T:[],M:[],H:[],R:[]};}}
+const $=id=>document.getElementById(id);
+const cv=$('cv'),cx=cv.getContext('2d');
+let cur=0,t=0,playing=!matchMedia('(prefers-reduced-motion: reduce)').matches,last=0,W=0,H=0,dpr=1;
+$('tabs').innerHTML=S.map((s,i)=>`<button role="tab" id="tab-${s.id}" data-i="${i}">${i+1}. ${s.t.replace(' (other pattern)',' B').replace(' (paladin cheese)',': cheese').replace(' From Heaven (after MQ2)',' again').replace(' (after MQ3)',' again').replace(' (after MQ4)',' again').replace('Malefic Quartering','MQ')}</button>`).join('');
+$('legend').innerHTML=Object.entries(ROLE).map(([k,r])=>`<span><i class="dot" style="background:${r.c}">${k}</i>${r.n}</span>`).join('')+`<span><i class="dot" style="background:${OR}"></i>AoE</span><span><i class="dot" style="background:${GRN};border:2px solid ${GRE}"></i>Safe</span><span><i class="dot" style="background:#e5232b;border-radius:0;clip-path:polygon(0 0,100% 50%,0 100%)"></i>Boss front</span><span><i class="dot" style="background:#7fd3ff;border-radius:2px;height:4px"></i>Cover</span><span><i class="dot" style="background:#fff"></i>Hole</span><span><i class="dot" style="background:rgba(200,25,30,.7)"></i>Vulnerable</span>`;
+const ez=x=>x<.5?2*x*x:1-(-2*x+2)**2/2;
+const at=(k,tt)=>{if(tt<=k[0][0])return[k[0][1],k[0][2]];for(let i=1;i<k.length;i++){if(tt<=k[i][0]){const p=k[i-1],q=k[i],f=ez((tt-p[0])/(q[0]-p[0]));return[p[1]+(q[1]-p[1])*f,p[2]+(q[2]-p[2])*f]}}const l=k[k.length-1];return[l[1],l[2]]};
+const fade=(a,b)=>Math.max(0,Math.min(1,(t-a)/.35,(b-t)/.35));
+function select(i,keep){cur=(i+S.length)%S.length;t=0;const s=S[cur];
+ document.querySelectorAll('#tabs button').forEach((b,j)=>b.setAttribute('aria-selected',j==cur));
+ $('ttl').textContent=s.t;$('note').textContent=s.note;
+ $('steps').innerHTML=s.cap.map((c,j)=>`<li data-t="${c[0]}"><b>${c[0].toFixed(1)}s</b><span>${c[1]}</span></li>`).join('');
+ if(!keep&&location.hash.slice(1)!==s.id)history.replaceState(null,'','#'+s.id);}
+function size(){const r=cv.getBoundingClientRect();dpr=devicePixelRatio||1;W=r.width;H=r.height;cv.width=W*dpr;cv.height=H*dpr;}
+const ro=new ResizeObserver(size);ro.observe(cv);
+function draw(){const s=S[cur];cx.setTransform(dpr,0,0,dpr,0,0);cx.clearRect(0,0,W,H);
+ const u=Math.min(W,H)/2*.88,ox=W/2,oy=H/2,X=x=>ox+x*u,Y=y=>oy+y*u;
+ // arena
+ const g=cx.createRadialGradient(ox,oy,u*.2,ox,oy,u*1.5);g.addColorStop(0,'#e3cfa9');g.addColorStop(1,'#b89870');
+ cx.fillStyle=g;cx.fillRect(X(-1),Y(-1),2*u,2*u);
+ cx.lineWidth=u*.07;const fg=cx.createLinearGradient(X(-1),Y(-1),X(1),Y(1));fg.addColorStop(0,'#ff5a1f');fg.addColorStop(.5,'#ffb13b');fg.addColorStop(1,'#d8361a');
+ cx.strokeStyle=fg;cx.strokeRect(X(-1.03),Y(-1.03),2.06*u,2.06*u);
+ cx.strokeStyle='rgba(90,60,35,.18)';cx.lineWidth=1;for(let i=-3;i<=3;i++){cx.beginPath();cx.moveTo(X(i/4),Y(-1));cx.lineTo(X(i/4),Y(1));cx.moveTo(X(-1),Y(i/4));cx.lineTo(X(1),Y(i/4));cx.stroke();}
+ {cx.strokeStyle='rgba(60,35,15,.6)';cx.lineWidth=2;for(const g of[-.5,0,.5]){cx.beginPath();cx.moveTo(X(g),Y(-1));cx.lineTo(X(g),Y(1));cx.moveTo(X(-1),Y(g));cx.lineTo(X(1),Y(g));cx.stroke();}}
+ // waymarks
+ for(const[k,[x,y,c]]of Object.entries(WM)){const r=u*.075;cx.globalAlpha=.55;cx.fillStyle=c;
+  if(isNaN(k)){cx.beginPath();cx.arc(X(x),Y(y),r,0,7);cx.fill();}else cx.fillRect(X(x)-r,Y(y)-r,2*r,2*r);
+  cx.globalAlpha=.95;cx.fillStyle='#fff';cx.font=`700 ${Math.round(r*1.2)}px Barlow`;cx.textAlign='center';cx.textBaseline='middle';cx.fillText(k,X(x),Y(y)+1);}
+ cx.globalAlpha=1;
+ const pos={};for(const k in s.P)pos[k]=at(s.P[k],t);
+ // effects
+ for(const f of[...s.fx.filter(f=>f.type!='rock'),...s.fx.filter(f=>f.type=='rock')]){const a=fade(f.a,f.b);if(!a)continue;cx.globalAlpha=a;
+  if(f.type=='circle'){cx.fillStyle=f.col;cx.beginPath();cx.arc(X(f.x),Y(f.y),f.r*u,0,7);cx.fill();}
+  else if(f.type=='donut'){cx.save();cx.beginPath();cx.rect(X(-1),Y(-1),2*u,2*u);cx.clip();cx.fillStyle=f.col;cx.beginPath();cx.arc(X(f.x),Y(f.y),f.r1*u,0,Math.PI*2);cx.moveTo(X(f.x)+f.r0*u,Y(f.y));cx.arc(X(f.x),Y(f.y),f.r0*u,0,Math.PI*2,true);cx.fill('evenodd');cx.restore();}
+  else if(f.type=='rect'){cx.fillStyle=f.col;cx.fillRect(X(f.x0),Y(f.y0),(f.x1-f.x0)*u,(f.y1-f.y0)*u);}
+  else if(f.type=='ell'){cx.fillStyle=f.col;cx.beginPath();cx.ellipse(X(f.x),Y(f.y),f.rx*u,f.ry*u,0,0,7);cx.fill();}
+  else if(f.type=='aster'){const x=X(f.x),y=Y(f.y),on=t>=f.fa,fd=on?Math.max(0,1-(t-f.fa)/.7):1,hw=(f.hw||.07)*u;cx.save();cx.beginPath();cx.rect(X(-1),Y(-1),2*u,2*u);cx.clip();
+   if(t>=f.ta){const tel=Math.min(1,(t-f.ta)/.4);for(let i=0;i<8;i++){cx.save();cx.translate(x,y);cx.rotate(i*Math.PI/4);
+     if(on){cx.fillStyle=`rgba(225,25,35,${.65*fd})`;cx.fillRect(0,-hw,3*u,2*hw);}else{cx.fillStyle=`rgba(205,75,15,${.38*tel})`;cx.fillRect(0,-hw,3*u,2*hw);cx.strokeStyle=`rgba(150,45,10,${.9*tel})`;cx.lineWidth=1.5;cx.strokeRect(0,-hw,3*u,2*hw);}cx.restore();}}
+   if(!on){const pl=.5+.5*Math.sin(t*4),r=u*(f.pr||.12),g=cx.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,`rgba(190,110,255,${.6+.1*pl})`);g.addColorStop(1,'rgba(110,40,180,.65)');cx.beginPath();cx.arc(x,y,r,0,7);cx.fillStyle=g;cx.fill();cx.strokeStyle='rgba(60,15,100,.9)';cx.lineWidth=2.5;cx.stroke();
+    if(t>=f.ta){cx.strokeStyle='#fff';cx.lineWidth=2.5;for(let i=0;i<4;i++){const an=i*Math.PI/4,r2=r*.6;cx.beginPath();cx.moveTo(x-Math.cos(an)*r2,y-Math.sin(an)*r2);cx.lineTo(x+Math.cos(an)*r2,y+Math.sin(an)*r2);cx.stroke();}}}
+   cx.restore();}
+  else if(f.type=='rshadow'){const hz=f.d=='W'||f.d=='E',sg=(f.d=='E'||f.d=='S')?1:-1,hw=.1,st=.1,al=Math.min(1,(t-f.a)/.4,(f.b-t)/.4);let x0,y0,x1,y1;
+   if(hz){y0=f.y-hw;y1=f.y+hw;if(sg>0){x0=f.x+st;x1=1}else{x0=-1;x1=f.x-st}}else{x0=f.x-hw;x1=f.x+hw;if(sg>0){y0=f.y+st;y1=1}else{y0=-1;y1=f.y-st}}
+   cx.fillStyle=`rgba(70,80,95,${.55*al})`;cx.fillRect(X(x0),Y(y0),(x1-x0)*u,(y1-y0)*u);cx.strokeStyle=`rgba(225,235,245,${.8*al})`;cx.lineWidth=1.5;cx.setLineDash([5,4]);cx.strokeRect(X(x0),Y(y0),(x1-x0)*u,(y1-y0)*u);cx.setLineDash([]);}
+  else if(f.type=='fcres'){const D={N:-Math.PI/2,E:0,S:Math.PI/2,W:Math.PI}[f.d],[fx0,fy0]=f.p?at(s.P[f.p],t):[f.x,f.y],tx=fx0+Math.cos(D)*.14,ty=fy0+Math.sin(D)*.14,sx=fx0+Math.cos(D)*.6+.25,sy=fy0+Math.sin(D)*.6-1.1,p=Math.min(1,(t-f.a)/(f.fa-f.a)),e=p*p;
+   if(t<f.fa){const x=sx+(tx-sx)*e,y=sy+(ty-sy)*e,sc=1.8-.8*e;cx.fillStyle=`rgba(0,0,0,${.3*p})`;cx.beginPath();cx.ellipse(X(tx),Y(ty),u*.05*(.4+.6*p),u*.02*(.4+.6*p),0,0,7);cx.fill();
+    cx.save();cx.translate(X(x),Y(y));cx.rotate(t*14+f.fa);cx.scale(sc,sc);const R=u*.06;cx.shadowColor='rgba(255,40,40,.9)';cx.shadowBlur=10;cx.beginPath();cx.arc(0,0,R,-1.25,1.25);cx.arc(-R*.38,0,R*.82,1.15,-1.15,true);cx.closePath();cx.fillStyle='#ff2b2b';cx.fill();cx.shadowBlur=0;cx.strokeStyle='#7a0610';cx.lineWidth=1.5;cx.stroke();cx.restore();}
+   else if(t<f.fa+.35){const q=(t-f.fa)/.35;cx.strokeStyle=`rgba(255,60,50,${1-q})`;cx.lineWidth=3;cx.beginPath();cx.arc(X(tx),Y(ty),u*(.03+.08*q),0,7);cx.stroke();}}
+  else if(f.type=='rmark'){const x=X(f.x),y=Y(f.y),pl=.5+.5*Math.sin(t*6),r=u*(.09+.012*pl);cx.fillStyle='rgba(120,130,145,.35)';cx.beginPath();cx.arc(x,y,r,0,7);cx.fill();cx.strokeStyle='#e8edf2';cx.lineWidth=2.5;cx.setLineDash([5,4]);cx.stroke();cx.setLineDash([]);cx.fillStyle='#6f7884';cx.beginPath();cx.arc(x,y,u*.03,0,7);cx.fill();}
+  else if(f.type=='rock'){const x=X(f.x),y=Y(f.y),r=u*.1,al=Math.min(1,(t-f.a)/.3);cx.globalAlpha=al;
+   cx.beginPath();cx.arc(x,y,u*.15,0,7);cx.fillStyle='rgba(235,95,25,.45)';cx.fill();cx.strokeStyle='rgba(170,30,15,.95)';cx.lineWidth=2.5;cx.stroke();
+   cx.fillStyle='rgba(0,0,0,.35)';cx.beginPath();cx.ellipse(x,y+r*.55,r*1.05,r*.4,0,0,7);cx.fill();
+   cx.beginPath();cx.arc(x-r*.4,y+r*.1,r*.6,0,7);cx.arc(x+r*.35,y+r*.15,r*.55,0,7);cx.arc(x,y-r*.3,r*.6,0,7);cx.fillStyle='#5b6470';cx.strokeStyle='#1d2228';cx.lineWidth=5;cx.stroke();cx.fill();
+   cx.fillStyle='#8f9aa7';cx.beginPath();cx.arc(x-r*.15,y-r*.2,r*.45,0,7);cx.arc(x+r*.3,y+r*.05,r*.35,0,7);cx.fill();cx.fillStyle='#d3dbe4';cx.beginPath();cx.arc(x-r*.2,y-r*.45,r*.25,0,7);cx.fill();cx.globalAlpha=1;}
+  else if(f.type=='rockboom'){const x=X(f.x),y=Y(f.y),p=Math.min(1,(t-f.a)/(f.b-f.a)),fd=1-p;
+   const g=cx.createRadialGradient(x,y,0,x,y,u*(.1+.3*p));g.addColorStop(0,`rgba(225,225,220,${.75*fd})`);g.addColorStop(.6,`rgba(170,165,155,${.45*fd})`);g.addColorStop(1,'rgba(150,145,135,0)');cx.fillStyle=g;cx.beginPath();cx.arc(x,y,u*(.1+.3*p),0,7);cx.fill();
+   cx.fillStyle=`rgba(90,100,112,${fd})`;for(let i=0;i<8;i++){const an=i*.785+.3,d=u*(.05+.32*p);cx.beginPath();cx.arc(x+Math.cos(an)*d,y+Math.sin(an)*d,u*.03*(1-p*.5),0,7);cx.fill();}}
+  else if(f.type=='prox'){cx.fillStyle='#ffa31a';cx.beginPath();cx.arc(X(f.x),Y(f.y),u*.12,0,7);cx.fill();cx.strokeStyle='#d8262b';cx.lineWidth=3;for(let i=0;i<3;i++){const an=-Math.PI/2+i*2.094,r1=u*.15,r2=u*.21;cx.beginPath();cx.moveTo(X(f.x)+Math.cos(an)*r1,Y(f.y)+Math.sin(an)*r1);cx.lineTo(X(f.x)+Math.cos(an)*r2,Y(f.y)+Math.sin(an)*r2);cx.stroke();}}
+  else if(f.type=='spots'){[[-.62,.3,1],[.36,.8,2],[.8,-.21,3],[-.36,-.84,4]].forEach(([x,y,n])=>{cx.fillStyle='rgba(20,12,8,.8)';cx.beginPath();cx.arc(X(x),Y(y),u*.08,0,7);cx.fill();cx.strokeStyle='#fff';cx.lineWidth=2;cx.setLineDash([4,4]);cx.stroke();cx.setLineDash([]);cx.textAlign='center';cx.textBaseline='middle';cx.fillStyle='#fff';cx.font=`700 ${Math.round(u*.07)}px Barlow`;cx.fillText(n,X(x),Y(y)+1);});}
+  else if(f.type=='wave'){cx.fillStyle='#1a0d04';cx.font=`700 ${Math.round(u*.09)}px "Barlow Condensed"`;cx.fillText('Dodge '+f.n+' / 4',ox,Y(.68));}
+  else if(f.type=='lane'){const py=pos[f.p][1],w=.07,on=t>=f.fa,y0=Math.min(f.sy,py),y1=Math.max(f.sy,py);
+   cx.fillStyle=on?'rgba(235,40,50,.6)':'rgba(235,40,50,.16)';cx.fillRect(X(f.sx-w),Y(y0),2*w*u,(y1-y0)*u);
+   cx.strokeStyle='rgba(180,20,30,.9)';cx.lineWidth=2;cx.setLineDash(on?[]:[6,4]);cx.strokeRect(X(f.sx-w),Y(y0),2*w*u,(y1-y0)*u);cx.setLineDash([]);}
+  else if(f.type=='lline'){const[sx,sy]=at(s.P[f.p],f.ts),[px,py]=pos[f.p],w=.07,on=t>=f.fa;
+   const rs=[[sx-w,Math.min(f.wy,sy),sx+w,Math.max(f.wy,sy)]];if(Math.abs(px-sx)>.01)rs.push([Math.min(sx,px)-(px<sx?0:w),sy-w,Math.max(sx,px)+(px<sx?w:0),sy+w]);
+   cx.fillStyle=on?'rgba(235,40,50,.65)':'rgba(235,40,50,.3)';cx.strokeStyle='rgba(170,20,30,.95)';cx.lineWidth=2;cx.setLineDash(on?[]:[6,4]);
+   for(const[x0,y0,x1,y1]of rs){cx.fillRect(X(x0),Y(y0),(x1-x0)*u,(y1-y0)*u);cx.strokeRect(X(x0),Y(y0),(x1-x0)*u,(y1-y0)*u);}cx.setLineDash([]);}
+  else if(f.type=='star'){const on=t>=f.fa,L=3;cx.save();cx.beginPath();cx.rect(X(-1),Y(-1),2*u,2*u);cx.clip();cx.translate(X(f.x),Y(f.y));
+   for(let i=0;i<4;i++){cx.save();cx.rotate(i*Math.PI/4);cx.fillStyle=on?'rgba(235,40,50,.6)':'rgba(255,140,40,.3)';cx.fillRect(-L*u,-f.w*u,2*L*u,2*f.w*u);
+    cx.strokeStyle=on?'rgba(170,20,30,.9)':'rgba(200,90,20,.8)';cx.lineWidth=1.5;cx.setLineDash(on?[]:[6,4]);cx.strokeRect(-L*u,-f.w*u,2*L*u,2*f.w*u);cx.restore();}
+   cx.setLineDash([]);cx.restore();}
+  else if(f.type=='gaps'){for(let i=0;i<8;i++){const an=Math.PI/8+i*Math.PI/4;cx.fillStyle=GRN;cx.strokeStyle=GRE;cx.lineWidth=2;cx.beginPath();cx.arc(X(f.x+Math.cos(an)*f.r),Y(f.y+Math.sin(an)*f.r),u*.07,0,7);cx.fill();cx.stroke();}}
+  else if(f.type=='tcircle'){const on=t>=f.fa;cx.save();cx.beginPath();cx.rect(X(-1),Y(-1),2*u,2*u);cx.clip();cx.fillStyle=on?'rgba(255,120,30,.7)':'rgba(255,140,40,.25)';cx.strokeStyle='rgba(200,80,20,.9)';cx.lineWidth=2;cx.setLineDash(on?[]:[6,4]);cx.beginPath();cx.arc(X(f.x),Y(f.y),f.r*u,0,7);cx.fill();cx.stroke();cx.setLineDash([]);cx.restore();}
+  else if(f.type=='inverse'){const on=t>=f.fa;cx.beginPath();cx.rect(X(-1),Y(-1),2*u,2*u);for(const[x,y,r]of f.c){cx.moveTo(X(x)+r*u,Y(y));cx.arc(X(x),Y(y),r*u,0,Math.PI*2);}
+   cx.fillStyle=on?'rgba(235,40,50,.6)':'rgba(235,40,50,.22)';cx.fill('evenodd');
+   for(const[x,y,r]of f.c){cx.fillStyle=GRN;cx.strokeStyle=GRE;cx.lineWidth=2;cx.beginPath();cx.arc(X(x),Y(y),r*u,0,7);cx.fill();cx.stroke();}}
+  else if(f.type=='pcircle'){const[x,y]=at(s.P[f.p],Math.min(t,f.drop)),on=t>=f.fa,dropped=t>=f.drop;cx.fillStyle=on?'rgba(255,120,30,.7)':dropped?'rgba(255,140,40,.3)':'rgba(255,140,40,.18)';cx.strokeStyle='rgba(200,80,20,.9)';cx.lineWidth=2;cx.setLineDash(on?[]:[6,4]);cx.beginPath();cx.arc(X(x),Y(y),f.r*u,0,7);cx.fill();cx.stroke();cx.setLineDash([]);}
+  else if(f.type=='wire'){const on=t>=f.fa,w=.07,box=(x0,y0,x1,y1)=>{const a=Math.min(x0,x1)-w,b=Math.min(y0,y1)-w,c=Math.max(x0,x1)+w,d=Math.max(y0,y1)+w;cx.fillRect(X(a),Y(b),(c-a)*u,(d-b)*u);};
+   cx.fillStyle=`rgba(${f.col},${on?.85:.55})`;for(const g of f.segs)box(...g);
+   for(const[ax,ay,p]of f.legs){const[px,py]=pos[p];box(ax,ay,ax,py);box(ax,py,px,py);}}
+  else if(f.type=='trect'||f.type=='tell'){const on=t>=f.fa;cx.fillStyle=f.col.replace(/[\d.]+\)$/,on?'.6)':'.2)');cx.strokeStyle=f.type=='trect'?'rgba(95,40,25,.9)':'rgba(200,30,40,.9)';cx.lineWidth=2;cx.setLineDash(on?[]:[6,4]);cx.beginPath();
+   if(f.type=='trect')cx.rect(X(f.x0),Y(f.y0),(f.x1-f.x0)*u,(f.y1-f.y0)*u);else cx.ellipse(X(f.x),Y(f.y),f.rx*u,f.ry*u,0,0,7);cx.fill();cx.stroke();cx.setLineDash([]);}
+  else if(f.type=='oval'){cx.fillStyle='rgba(230,25,35,.95)';cx.beginPath();cx.ellipse(X(f.x),Y(f.y),f.rx*u,f.ry*u,0,0,7);cx.fill();}
+  else if(f.type=='shot'){const on=t>=f.fa;cx.fillStyle='rgba(230,25,35,.95)';cx.beginPath();cx.ellipse(X(f.x),Y(f.y),f.rx*u,f.ry*u,0,0,7);cx.fill();
+   const[x0,y0,x1,y1]=f.lane;if(on){cx.fillStyle='rgba(235,40,50,.45)';cx.fillRect(X(x0),Y(y0),(x1-x0)*u,(y1-y0)*u);}else if(t>=1.6){cx.strokeStyle='rgba(200,30,40,.7)';cx.lineWidth=1.5;cx.setLineDash([6,5]);cx.strokeRect(X(x0),Y(y0),(x1-x0)*u,(y1-y0)*u);cx.setLineDash([]);}}
+  else if(f.type=='aline'){const[px,py]=pos[f.p],w=.07,box=(x0,y0,x1,y1)=>{const a=Math.min(x0,x1)-w,b=Math.min(y0,y1)-w,c=Math.max(x0,x1)+w,d=Math.max(y0,y1)+w;cx.fillRect(X(a),Y(b),(c-a)*u,(d-b)*u);};
+   cx.fillStyle=`rgba(${f.col},${t>=f.fa?.85:.6})`;if(f.vx!=null){box(f.sx,f.sy,f.vx,f.sy);box(f.vx,f.sy,f.vx,py);box(f.vx,py,px,py);}else if(f.ax=='v'){box(f.sx,f.sy,f.sx,py);box(f.sx,py,px,py);}else{box(f.sx,f.sy,px,f.sy);box(px,f.sy,px,py);}
+   if(f.cres){const pts=(f.ax=='v'?[[f.sx,f.sy],[f.sx,py],[px,py]]:[[f.sx,f.sy],[px,f.sy],[px,py]]).filter((q,i,a)=>!i||Math.hypot(q[0]-a[i-1][0],q[1]-a[i-1][1])>.001);
+    const seg=[];let L=0;for(let i=1;i<pts.length;i++){const l=Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]);seg.push([pts[i-1],pts[i],l,L]);L+=l;}
+    const d0=.1,d1=L-.07,on=t>=f.fa,tt=on?t-f.fa:0,TR=.6,pr=Math.min(1,tt/TR),dh=d0+(d1-d0)*pr,fa2=tt<TR?1:Math.max(0,1-(tt-TR)/1.4);
+    const ptAt=d=>{for(const[p0,p1,l,o]of seg)if(d<=o+l||p1==seg[seg.length-1][1]){const r=Math.max(0,Math.min(1,(d-o)/l));return[p0[0]+(p1[0]-p0[0])*r,p0[1]+(p1[1]-p0[1])*r,Math.atan2(p1[1]-p0[1],p1[0]-p0[0])]}};
+    if(on&&fa2>0){cx.save();cx.strokeStyle=`rgba(225,25,35,${.6*fa2})`;cx.lineWidth=.14*u;cx.lineCap='butt';cx.lineJoin='miter';cx.beginPath();cx.moveTo(X(pts[0][0]),Y(pts[0][1]));
+     for(const[p0,p1,l,o]of seg){if(o>=dh)break;const e=o+l<=dh?p1:ptAt(dh);cx.lineTo(X(e[0]),Y(e[1]));}cx.stroke();cx.restore();}
+    if(pr<1){const[hx,hy,ha]=ptAt(dh);const R=.12*u,hw=.075*u,th=Math.asin(hw/R);cx.save();cx.translate(X(hx),Y(hy));cx.rotate(ha);cx.shadowColor='rgba(255,40,40,.9)';cx.shadowBlur=on?10:6+4*Math.sin(t*6);
+     cx.beginPath();cx.arc(-R,0,R,-th,th);cx.arc(-R-.05*u,0,R,th,-th,true);cx.closePath();cx.fillStyle='#ff2b2b';cx.fill();cx.shadowBlur=0;cx.strokeStyle='#7a0610';cx.lineWidth=1.5;cx.stroke();cx.restore();}}}
+  else if(f.type=='cleave'){const on=t>=f.fa,ang=s.faceK?at(s.faceK,t)[0]:f.ang;cx.save();cx.beginPath();cx.rect(X(-1),Y(-1),2*u,2*u);cx.clip();cx.beginPath();cx.moveTo(X(f.x),Y(f.y));cx.arc(X(f.x),Y(f.y),3*u,ang-Math.PI/2,ang+Math.PI/2);cx.closePath();
+   cx.fillStyle=on?'rgba(235,40,50,.6)':'rgba(255,140,40,.28)';cx.fill();cx.strokeStyle=on?'rgba(170,20,30,.9)':'rgba(200,90,20,.9)';cx.lineWidth=2;cx.setLineDash(on?[]:[6,4]);cx.stroke();cx.setLineDash([]);cx.restore();}
+  else if(f.type=='sline'){const[bx,by]=at(s.boss,t),[px,py]=pos[f.p],an=Math.atan2(py-by,px-bx),n=f.hits.filter(h=>t>=h).length,hit=f.hits.some(h=>t>=h&&t<h+.4);
+   cx.save();cx.beginPath();cx.rect(X(-1),Y(-1),2*u,2*u);cx.clip();cx.translate(X(bx),Y(by));cx.rotate(an);
+   cx.fillStyle=hit?'rgba(235,40,50,.75)':n?'rgba(235,40,50,.3)':'rgba(255,140,40,.3)';cx.fillRect(0,-f.w*u,3*u,2*f.w*u);
+   cx.strokeStyle=hit||n?'rgba(170,20,30,.9)':'rgba(200,90,20,.9)';cx.lineWidth=2;cx.setLineDash(n?[]:[6,4]);cx.strokeRect(0,-f.w*u,3*u,2*f.w*u);cx.setLineDash([]);
+   // stack line marker: three chevrons streaming outward down the center, three arrows each side pointing in at the healer
+   const d=Math.hypot(px-bx,py-by)*u+u*.05,cs=u*.045,chev=(x,y,r,al)=>{cx.save();cx.translate(x,y);cx.rotate(r);cx.globalAlpha=al;cx.lineCap='round';cx.lineJoin='round';
+    cx.beginPath();cx.moveTo(-cs,-cs*1.2);cx.lineTo(0,0);cx.lineTo(-cs,cs*1.2);cx.strokeStyle='rgba(255,90,20,.85)';cx.lineWidth=u*.032;cx.stroke();cx.strokeStyle='#ffe27a';cx.lineWidth=u*.014;cx.stroke();cx.restore();};
+   const ga=cx.globalAlpha;
+   for(let i=0;i<3;i++){const ph=(t*.7+i/3)%1;chev(d-u*.2+ph*u*.4,0,0,ga*Math.sin(Math.PI*ph));}
+   const pu=(Math.sin(t*5)+1)/2*u*.02;
+   for(const sd of[-1,1])for(let i=-1;i<=1;i++)chev(d+i*u*.17,sd*(f.w*u+u*.07-pu),-sd*Math.PI/2,ga);
+   cx.globalAlpha=ga;cx.restore();
+   if(hit&&f.cov){const[qx,qy]=pos[f.cov];cx.strokeStyle='rgba(235,40,50,.9)';cx.lineWidth=4;cx.beginPath();cx.arc(X(qx),Y(qy),u*.1,0,7);cx.stroke();}
+   if(n){cx.fillStyle='#1a0d04';cx.font=`700 ${Math.round(u*.09)}px "Barlow Condensed"`;cx.textAlign='center';cx.textBaseline='middle';cx.fillText('Hit '+n+' / 3',X(.55),Y(.8));}}
+  else if(f.type=='movl'){const[x,y]=at(f.k,t),[ang,w]=at(f.d,t),SH=s.mq?[[1.2,4.2],[5.8,8],[9.6,13]]:[];
+   for(const[ts,tf]of SH){if(t<ts||t>=tf+.7)continue;const on=t>=tf;cx.save();cx.beginPath();cx.rect(X(-1),Y(-1),2*u,2*u);cx.clip();cx.translate(X(x),Y(y));cx.rotate(ang);
+    if(on){cx.fillStyle=`rgba(235,40,50,${.55*(1-(t-tf)/.7)})`;cx.fillRect(0,-w*u,3*u,2*w*u);}else{cx.fillStyle='rgba(235,40,50,.1)';cx.fillRect(0,-w*u,3*u,2*w*u);cx.strokeStyle='rgba(200,30,40,.7)';cx.lineWidth=1.5;cx.setLineDash([6,5]);cx.strokeRect(0,-w*u,3*u,2*w*u);cx.setLineDash([]);}cx.restore();}
+   cx.save();cx.translate(X(x),Y(y));cx.rotate(ang);cx.fillStyle='rgba(230,25,35,.95)';cx.beginPath();cx.ellipse(0,0,.06*u,w*u,0,0,7);cx.fill();cx.restore();}
+  else if(f.type=='arrow'){const wl=f.w||.5,on=t>=f.fa,hz=f.d=='W'||f.d=='E',sg=(f.d=='E'||f.d=='S')?1:-1,x0=hz?-1:f.c-wl/2,y0=hz?f.c-wl/2:-1,w=hz?2:wl,h=hz?wl:2;
+   {const tt=on?t-f.fa:0,TR=.6,pr=Math.min(1,tt/TR),fa2=tt<TR?1:Math.max(0,1-(tt-TR)/1.4),an=hz?(sg>0?0:Math.PI):(sg>0?Math.PI/2:-Math.PI/2),h0=-(1-wl*.32)*u,hd=h0+((1+wl/2)*u-h0)*pr,hw=wl/2*u;
+    if(!on){cx.fillStyle='rgba(255,140,40,.18)';cx.fillRect(X(x0),Y(y0),w*u,h*u);}
+    cx.save();cx.beginPath();cx.rect(X(-1),Y(-1),2*u,2*u);cx.clip();cx.translate(hz?ox:X(f.c),hz?Y(f.c):oy);cx.rotate(an);
+    if(on){const gr=cx.createLinearGradient(-u,0,Math.min(hd,u),0);gr.addColorStop(0,`rgba(200,20,30,${.15*fa2})`);gr.addColorStop(1,`rgba(225,25,35,${.65*fa2})`);cx.fillStyle=gr;cx.fillRect(-u,-hw,Math.min(hd,u)+u,2*hw);}
+    if(pr<1){const R=wl*.68*u,th=Math.asin(hw/R),c1=hd-R,c2=c1-wl*.26*u,gl=on?14:8+5*Math.sin(t*6);cx.shadowColor='rgba(255,40,40,.9)';cx.shadowBlur=gl;cx.beginPath();cx.arc(c1,0,R,-th,th);cx.arc(c2,0,R,th,-th,true);cx.closePath();
+     cx.fillStyle='#ff2b2b';cx.fill();cx.shadowBlur=0;cx.strokeStyle='#7a0610';cx.lineWidth=2;cx.stroke();}
+    cx.restore();}
+   if(!on){if(!f.nd){cx.strokeStyle='rgba(200,80,20,.8)';cx.lineWidth=1.5;cx.setLineDash([6,4]);cx.strokeRect(X(x0),Y(y0),w*u,h*u);cx.setLineDash([]);}
+    const an=hz?(sg>0?0:Math.PI):(sg>0?Math.PI/2:-Math.PI/2),ph=(t*.6)%1,cl=u*.035,ch=u*.028,sp=.2*u;
+    cx.save();cx.beginPath();cx.rect(X(-1),Y(-1),2*u,2*u);cx.clip();cx.translate(hz?ox:X(f.c),hz?Y(f.c):oy);cx.rotate(an);cx.lineCap='round';cx.lineJoin='round';
+    for(let li=0,lk=Math.round(wl/.25);li<lk;li++){const o=(li-(lk-1)/2)*.22*u;
+     cx.strokeStyle='rgba(110,35,10,.32)';cx.lineWidth=u*.022;cx.beginPath();cx.moveTo(-u,o);cx.lineTo(u,o);cx.stroke();
+     cx.strokeStyle='rgba(255,170,70,.25)';cx.lineWidth=u*.008;cx.beginPath();cx.moveTo(-u,o);cx.lineTo(u,o);cx.stroke();
+     for(let i=-1;i<11;i++){const x=-u+(i+ph)*sp;cx.beginPath();cx.moveTo(x-cl,o-ch);cx.lineTo(x,o);cx.lineTo(x-cl,o+ch);
+      cx.strokeStyle='rgba(255,90,20,.45)';cx.lineWidth=u*.022;cx.stroke();cx.strokeStyle='rgba(255,226,122,.55)';cx.lineWidth=u*.009;cx.stroke();}}
+    cx.restore();}}
+  else if(f.type=='ocone'){const[bx,by]=at(s.boss,t),on=t>=f.fa,tt=on?t-f.fa:0,TR=.8,pr=Math.min(1,tt/TR),fd=tt<TR?1:Math.max(0,1-(tt-TR)/1.2),BX=X(bx),BY=Y(by),q=Math.PI/4,d0=.3;cx.save();cx.beginPath();cx.rect(X(-1),Y(-1),2*u,2*u);cx.clip();
+   for(const g of f.angs){const d=(d0+2.3*pr)*u;
+    if(!on){cx.beginPath();cx.moveTo(BX,BY);cx.arc(BX,BY,3*u,g-q,g+q);cx.closePath();cx.fillStyle='rgba(205,75,15,.28)';cx.fill();cx.strokeStyle='rgba(150,45,10,.9)';cx.lineWidth=2;cx.stroke();
+     const ph=(t*.6)%1,cl=u*.035,ch=u*.028,sp=.2*u;cx.save();cx.translate(BX,BY);cx.rotate(g);cx.lineCap='round';cx.lineJoin='round';
+     cx.beginPath();cx.moveTo(0,0);cx.arc(0,0,3*u,-q,q);cx.closePath();cx.clip();
+     for(let j=-8;j<=8;j++){const o=j*.13*u,x0=Math.max(.36*u,Math.abs(o)+.06*u);
+      for(let i=-1;i<13;i++){const x=(i+ph)*sp;if(x<x0)continue;cx.beginPath();cx.moveTo(x-cl,o-ch);cx.lineTo(x,o);cx.lineTo(x-cl,o+ch);cx.strokeStyle='rgba(255,90,20,.4)';cx.lineWidth=u*.02;cx.stroke();cx.strokeStyle='rgba(255,226,122,.5)';cx.lineWidth=u*.008;cx.stroke();}}
+     cx.restore();}
+    else{const gr=cx.createRadialGradient(BX,BY,0,BX,BY,Math.max(d,1));gr.addColorStop(0,`rgba(200,20,30,${.15*fd})`);gr.addColorStop(1,`rgba(225,25,35,${.6*fd})`);cx.beginPath();cx.moveTo(BX,BY);cx.arc(BX,BY,d,g-q,g+q);cx.closePath();cx.fillStyle=gr;cx.fill();}
+    if(pr<1&&!f.nc){const gl=on?14:8+5*Math.sin(t*6);cx.shadowColor='rgba(255,40,40,.9)';cx.shadowBlur=gl;cx.beginPath();cx.arc(BX,BY,d+.04*u,g-q*.85,g+q*.85);cx.arc(BX,BY,d-.07*u,g+q*.85,g-q*.85,true);cx.closePath();cx.fillStyle='#ff2b2b';cx.fill();cx.shadowBlur=0;cx.strokeStyle='#7a0610';cx.lineWidth=2;cx.stroke();}}
+   cx.restore();}
+  else if(f.type=='cone'){const[bx,by]=at(s.boss,t),on=t>=f.fa,fd=Math.max(0,1-(t-f.fa)/.6);cx.save();cx.beginPath();cx.rect(X(-1),Y(-1),2*u,2*u);cx.clip();
+   for(const g of f.angs){cx.beginPath();cx.moveTo(X(bx),Y(by));cx.arc(X(bx),Y(by),3*u,g-Math.PI/4,g+Math.PI/4);cx.closePath();
+    if(on){cx.fillStyle=`rgba(225,25,35,${.65*fd})`;cx.fill();}else{cx.fillStyle=f.n==1?'rgba(205,75,15,.5)':'rgba(205,75,15,.42)';cx.fill();cx.strokeStyle='rgba(150,45,10,.95)';cx.lineWidth=2.5;cx.stroke();
+     const lx=X(bx)+Math.cos(g)*u*.62,ly=Y(by)+Math.sin(g)*u*.62;cx.font=`700 ${Math.round(u*.1)}px "Barlow Condensed"`;cx.textAlign='center';cx.textBaseline='middle';cx.lineWidth=4;cx.strokeStyle='rgba(40,15,5,.8)';cx.strokeText(f.n,lx,ly);cx.fillStyle='#fff';cx.fillText(f.n,lx,ly);}}
+   cx.restore();}
+  else if(f.type=='puddle'){const pl=.5+.5*Math.sin(t*3),cxp=X((f.x0+f.x1)/2),cyp=Y((f.y0+f.y1)/2),r=(f.x1-f.x0)/2*u-2;
+   const g=cx.createRadialGradient(cxp,cyp,0,cxp,cyp,r);g.addColorStop(0,`rgba(255,120,40,${.55+.1*pl})`);g.addColorStop(1,'rgba(200,40,20,.6)');
+   cx.beginPath();cx.arc(cxp,cyp,r,0,7);cx.fillStyle=g;cx.fill();cx.strokeStyle='rgba(140,20,10,.9)';cx.lineWidth=2.5;cx.stroke();}
+  else if(f.type=='pmet'){const mx=X(f.x),my=Y(f.y),on=t>=f.fa,R=2.6*u;cx.save();cx.beginPath();cx.rect(X(-1),Y(-1),2*u,2*u);cx.clip();
+   if(!on){const g=cx.createRadialGradient(mx,my,0,mx,my,R);g.addColorStop(0,'rgba(255,90,30,.28)');g.addColorStop(1,'rgba(255,90,30,0)');cx.fillStyle=g;cx.fillRect(X(-1),Y(-1),2*u,2*u);}
+   else{const fd=Math.max(0,1-(t-f.fa)/1.4),g=cx.createRadialGradient(mx,my,0,mx,my,R);g.addColorStop(0,`rgba(255,60,30,${.85*fd})`);g.addColorStop(.35,`rgba(235,40,30,${.5*fd})`);g.addColorStop(1,'rgba(235,40,30,0)');cx.fillStyle=g;cx.fillRect(X(-1),Y(-1),2*u,2*u);}
+   cx.restore();
+   if(!on){const pl=.5+.5*Math.sin(t*5),ts=u*(.17+.015*pl);cx.beginPath();cx.moveTo(mx,my-ts);cx.lineTo(mx+ts*.87,my+ts*.5);cx.lineTo(mx-ts*.87,my+ts*.5);cx.closePath();
+    cx.fillStyle='rgba(60,10,5,.35)';cx.fill();cx.strokeStyle='#ff4a2a';cx.lineWidth=u*.022;cx.lineJoin='round';cx.stroke();
+    cx.beginPath();cx.arc(mx,my+ts*.05,ts*.34,0,7);cx.fillStyle='#ffa31a';cx.fill();cx.strokeStyle='#8a1a08';cx.lineWidth=2;cx.stroke();}}
+  else if(f.type=='fall'){const on=t>=f.fa,x=X(f.x),y=Y(f.y),r=f.r*u;cx.save();cx.beginPath();cx.rect(X(-1),Y(-1),2*u,2*u);cx.clip();
+   if(!on){const pr=Math.min(1,(t-f.a)/(f.fa-f.a));cx.fillStyle='rgba(255,140,40,.28)';cx.beginPath();cx.arc(x,y,r,0,7);cx.fill();cx.strokeStyle='rgba(200,80,20,.9)';cx.lineWidth=2;cx.stroke();
+    cx.strokeStyle='rgba(255,230,150,.9)';cx.lineWidth=2;cx.beginPath();cx.arc(x,y,Math.max(1,r*(1-pr)),0,7);cx.stroke();}
+   else{const fd=Math.max(0,1-(t-f.fa)/.7);cx.fillStyle=`rgba(225,30,30,${.7*fd})`;cx.beginPath();cx.arc(x,y,r*(1+.15*(1-fd)),0,7);cx.fill();}cx.restore();}
+  else if(f.type=='burst'){for(const k in s.P){const[x,y]=at(s.P[k],t);cx.fillStyle='rgba(255,90,40,.55)';cx.beginPath();cx.arc(X(x),Y(y),u*.1,0,7);cx.fill();}}
+ }
+ cx.globalAlpha=1;
+ // boss
+ if(s.boss){const[bx,by]=at(s.boss,t),fc=s.faceP?Math.atan2(pos[s.faceP][1]-by,pos[s.faceP][0]-bx):s.faceK?at(s.faceK,t)[0]:s.face,r=u*.11,jf=s.jump?Math.max(0,Math.min(1,(t-s.jump[0])/(s.jump[1]-s.jump[0]))):0,hop=Math.sin(Math.PI*jf)*u*.3;cx.fillStyle='rgba(0,0,0,.25)';cx.beginPath();cx.ellipse(X(bx),Y(by)+r*.7,r*(1-hop/u),r*.35*(1-hop/u),0,0,7);cx.fill();cx.save();cx.translate(0,-hop);
+  cx.strokeStyle='#8a5a00';cx.lineWidth=u*.025;cx.beginPath();cx.arc(X(bx),Y(by),r*1.55,fc+Math.PI+.75,fc+Math.PI-.75+Math.PI*2);cx.stroke();
+  cx.fillStyle='#2a1a12';cx.beginPath();cx.moveTo(X(bx),Y(by)-r);cx.lineTo(X(bx)+r,Y(by));cx.lineTo(X(bx),Y(by)+r);cx.lineTo(X(bx)-r,Y(by));cx.closePath();cx.fill();
+  {const ux=Math.cos(fc),uy=Math.sin(fc),tip=r*2.25,bs=r*1.6,hw=r*.42;cx.fillStyle='#e5232b';cx.strokeStyle='#2a1a12';cx.lineWidth=2;cx.beginPath();cx.moveTo(X(bx)+ux*tip,Y(by)+uy*tip);cx.lineTo(X(bx)+ux*bs-uy*hw,Y(by)+uy*bs+ux*hw);cx.lineTo(X(bx)+ux*bs+uy*hw,Y(by)+uy*bs-ux*hw);cx.closePath();cx.fill();cx.stroke();}
+  cx.fillStyle='#ffb13b';cx.beginPath();cx.arc(X(bx)+Math.cos(fc)*r*.5,Y(by)+Math.sin(fc)*r*.5,r*.22,0,7);cx.fill();
+  if(s.swords){for(let i=0;i<s.swords;i++){const an=t*1.6+i*.75,sx=X(bx)+Math.cos(an)*r*2.3,sy=Y(by)+Math.sin(an)*r*2.3*.6-r*.4;cx.save();cx.translate(sx,sy);cx.rotate(Math.sin(t*2+i)*.25);
+   cx.fillStyle='#dfe6ee';cx.strokeStyle='#2a1a12';cx.lineWidth=1.5;cx.beginPath();cx.moveTo(0,-r*.95);cx.lineTo(r*.12,-r*.75);cx.lineTo(r*.12,r*.2);cx.lineTo(-r*.12,r*.2);cx.lineTo(-r*.12,-r*.75);cx.closePath();cx.fill();cx.stroke();
+   cx.fillStyle='#c9922e';cx.fillRect(-r*.35,r*.2,r*.7,r*.12);cx.fillStyle='#5a3a1e';cx.fillRect(-r*.07,r*.32,r*.14,r*.35);cx.restore();}}cx.restore();}
+ if(s.btether&&t>=s.btether[0]&&t<s.btether[1]){const[bx,by]=at(s.boss,t);cx.strokeStyle='#ffe04a';cx.lineWidth=3;cx.setLineDash([7,5]);
+  for(const ks of s.btether.slice(2)){let h=ks[0][1];for(const[kt,kp]of ks)if(t>=kt)h=kp;cx.beginPath();cx.moveTo(X(bx),Y(by));cx.lineTo(X(pos[h][0]),Y(pos[h][1]));cx.stroke();}cx.setLineDash([]);}
+ // cover tether
+ if(s.cover&&t>=s.cover[0]&&t<s.cover[1]){const[,,a,b]=s.cover,[ax,ay]=pos[a],[bx2,by2]=pos[b];cx.globalAlpha=Math.min(1,(t-s.cover[0])/.4,(s.cover[1]-t)/.4);
+  cx.strokeStyle='#7fd3ff';cx.lineWidth=4;cx.beginPath();cx.moveTo(X(ax),Y(ay));cx.lineTo(X(bx2),Y(by2));cx.stroke();
+  const mx=X((ax+bx2)/2),my=Y((ay+by2)/2);cx.font=`700 ${Math.max(13,Math.round(u*.05))}px Barlow`;const w=cx.measureText('Cover').width+10,h=Math.max(18,u*.07);
+  cx.fillStyle='rgba(10,40,70,.9)';cx.fillRect(mx-w/2,my-h/2,w,h);cx.fillStyle='#bfe9ff';cx.textAlign='center';cx.textBaseline='middle';cx.fillText('Cover',mx,my+1);cx.globalAlpha=1;}
+ // tethers
+ if(s.tether&&t>=s.tether[0]){cx.globalAlpha=Math.min(1,(t-s.tether[0])/.4);cx.strokeStyle='#ffe04a';cx.lineWidth=3;cx.setLineDash([7,5]);for(const[a,b]of s.tether.slice(1)){cx.beginPath();cx.moveTo(X(pos[a][0]),Y(pos[a][1]));cx.lineTo(X(pos[b][0]),Y(pos[b][1]));cx.stroke();}cx.setLineDash([]);cx.globalAlpha=1;}
+ // purple chain tethers (break at s.chainB: halves recoil and fade)
+ if(s.chain&&t>=s.chain[0]){const lk=u*.045,tb=s.chainB||1e9,bp=Math.min(1,Math.max(0,(t-tb)/.6));
+  const link=(x1,y1,x2,y2)=>{const L=Math.hypot(x2-x1,y2-y1),an=Math.atan2(y2-y1,x2-x1),n=Math.max(1,Math.floor(L/lk));cx.strokeStyle='rgba(40,10,60,.6)';cx.lineWidth=2;cx.beginPath();cx.moveTo(x1,y1);cx.lineTo(x2,y2);cx.stroke();
+   for(let i=0;i<n;i++){const f=(i+.5)/n,lx=x1+(x2-x1)*f,ly=y1+(y2-y1)*f;cx.save();cx.translate(lx,ly);cx.rotate(an);cx.beginPath();if(i%2)cx.ellipse(0,0,lk*.62,lk*.13,0,0,7);else cx.ellipse(0,0,lk*.62,lk*.3,0,0,7);
+    cx.strokeStyle='#2a0d42';cx.lineWidth=4.5;cx.stroke();cx.strokeStyle=i%2?'#b46cff':'#8a3fe0';cx.lineWidth=2.5;cx.stroke();cx.restore();}};
+  if(bp<1){cx.globalAlpha=Math.min(1,(t-s.chain[0])/.4)*(1-bp);
+   for(const[a,b]of s.chain.slice(1)){const x1=X(pos[a][0]),y1=Y(pos[a][1]),x2=X(pos[b][0]),y2=Y(pos[b][1]),mx=(x1+x2)/2,my=(y1+y2)/2;
+    if(t<tb)link(x1,y1,x2,y2);else{const k=(1-bp)*.5;link(x1,y1,x1+(x2-x1)*k,y1+(y2-y1)*k);link(x2,y2,x2+(x1-x2)*k,y2+(y1-y2)*k);
+     if(bp<.6){const r=u*(.04+.18*bp);cx.globalAlpha=1-bp/.6;cx.strokeStyle='#e9c8ff';cx.lineWidth=3;for(let q=0;q<8;q++){const an=q*Math.PI/4;cx.beginPath();cx.moveTo(mx+Math.cos(an)*r*.4,my+Math.sin(an)*r*.4);cx.lineTo(mx+Math.cos(an)*r,my+Math.sin(an)*r);cx.stroke();}cx.globalAlpha=1-bp;}}}
+   cx.globalAlpha=1;}}
+ // players
+ const pr=u*.055;
+ const facing=(k,x,y)=>{const[bx,by]=at(s.boss,t),want=Math.atan2(by-y,bx-x),start=want+2.4,f=ez(Math.max(0,Math.min(1,(t-s.hole[0])/(s.hole[1]-s.hole[0]))));return start+(want-start)*f};
+ // Malefic quartered circles: fixed world directions; listed quarters are vulnerable, the missing one is the hole
+ if(s.mal&&t>=s.mal[0]&&t<s.mal[2]+.4){const[t0,fa,fb,deb]=s.mal,DIR={N:-Math.PI/2,E:0,S:Math.PI/2,W:Math.PI},R=u*.13,Q=Math.PI/4,fire=fade(fa,fb),tele=Math.min(1,(t-t0)/.4,Math.max(0,(fb+.4-t)/.4));
+  for(const k in s.P){const[x,y]=pos[k],px=X(x),py=Y(y);
+   for(const d in DIR){const c=DIR[d],on=deb[k].includes(d)&&(!s.malT||(s.malT[k]||[]).some(e=>e[1]==d&&t>=e[0]));cx.beginPath();cx.moveTo(px,py);cx.arc(px,py,R,c-Q,c+Q);cx.closePath();
+    cx.fillStyle=on?`rgba(200,25,30,${.6*tele})`:`rgba(255,255,255,${.25*tele+.45*fire})`;cx.fill();
+    if(s.malG)for(const[g0,g1,gp,gd]of s.malG)if(gp==k&&gd==d&&t>=g0&&t<g1+.3){const ga=Math.min(1,(t-g0)/.3,(g1+.3-t)/.3),pl=.5+.5*Math.sin(t*7);
+     cx.fillStyle=`rgba(60,225,110,${(.35+.4*pl)*ga})`;cx.fill();cx.strokeStyle=`rgba(40,255,120,${ga})`;cx.lineWidth=3+3*pl;cx.beginPath();cx.arc(px,py,R+2+3*pl,c-Q,c+Q);cx.stroke();}}
+   cx.strokeStyle=`rgba(255,255,255,${.85*tele})`;cx.lineWidth=2;cx.beginPath();cx.arc(px,py,R,0,7);
+   for(let i=0;i<4;i++){const c=Q+i*Math.PI/2;cx.moveTo(px,py);cx.lineTo(px+Math.cos(c)*R,py+Math.sin(c)*R);}cx.stroke();}}
+ if(s.mq&&t>=s.mq.t0&&t<s.mq.t1){const m=s.mq,DIR={N:-Math.PI/2,E:0,S:Math.PI/2,W:Math.PI},R=u*.13,Q=Math.PI/4,
+  tele=Math.min(1,(t-m.t0)/.4,(m.t1-t)/.4),fire=Math.max(0,...m.fires.map(f=>t>=f&&t<f+.7?1-(t-f)/.7:0)),ad=Math.max(0,Math.min(1,(t-m.ta)/.4));
+  for(const k in s.P){const[x,y]=pos[k],px=X(x),py=Y(y);
+   for(const d in DIR){const c=DIR[d],base=m.base[k].includes(d),added=m.add[k]==d,sq=m.seq&&m.seq[k]&&m.seq[k].find(e=>e[1]==d),red=base?1:added?ad:sq?Math.max(0,Math.min(1,(t-sq[0])/.2)):0;
+    cx.beginPath();cx.moveTo(px,py);cx.arc(px,py,R,c-Q,c+Q);cx.closePath();
+    if(red<1){cx.fillStyle=`rgba(255,255,255,${(.25*tele+.45*fire)*(1-red)})`;cx.fill();}
+    if(red>0){cx.fillStyle=`rgba(200,25,30,${.6*tele*red})`;cx.fill();}
+    if(added&&m.tt&&t>=m.tt[0]&&red<1){const g=(1-red)*Math.min(1,(t-m.tt[0])/.3),pl=.5+.5*Math.sin(t*7);cx.fillStyle=`rgba(60,225,110,${(.35+.4*pl)*g})`;cx.fill();
+     cx.strokeStyle=`rgba(40,255,120,${g})`;cx.lineWidth=3+3*pl;cx.beginPath();cx.arc(px,py,R+2+3*pl,c-Q,c+Q);cx.stroke();}}
+   if(m.tt&&t>=m.tt[0]&&t<m.tt[1]){const[bx,by]=at(s.boss,t),c=DIR[m.add[k]],ex=px+Math.cos(c)*R,ey=py+Math.sin(c)*R;cx.globalAlpha=Math.min(1,(t-m.tt[0])/.3,(m.tt[1]-t)/.3);
+    cx.strokeStyle='#ffe04a';cx.lineWidth=3;cx.setLineDash([7,5]);cx.beginPath();cx.moveTo(X(bx),Y(by));cx.lineTo(ex,ey);cx.stroke();cx.setLineDash([]);cx.fillStyle='#ffe04a';cx.beginPath();cx.arc(ex,ey,4,0,7);cx.fill();cx.globalAlpha=1;}
+   cx.strokeStyle=`rgba(255,255,255,${.85*tele})`;cx.lineWidth=2;cx.beginPath();cx.arc(px,py,R,0,7);
+   for(let i=0;i<4;i++){const c=Q+i*Math.PI/2;cx.moveTo(px,py);cx.lineTo(px+Math.cos(c)*R,py+Math.sin(c)*R);}cx.stroke();}}
+ for(const k in s.P){const[x,y]=pos[k],px=X(x),py=Y(y);
+  if(s.hole&&!s.mal){const an=facing(k,x,y);
+   cx.strokeStyle='#1a0d04';cx.lineWidth=4;cx.beginPath();cx.arc(px,py,pr*1.6,an+.6,an-.6+Math.PI*2);cx.stroke();}
+  if(s.ring&&t>=s.ring[0]){cx.strokeStyle=s.ring[1][k];cx.lineWidth=5;cx.beginPath();cx.arc(px,py,pr*1.5,0,7);cx.stroke();}
+  if(s.anchor&&t>=s.anchor[0]&&s.anchor[1].includes(k)){cx.strokeStyle='#fff';cx.lineWidth=2;cx.setLineDash([3,3]);cx.beginPath();cx.arc(px,py,pr*1.75,0,7);cx.stroke();cx.setLineDash([]);}
+  const sw0=s.swirl?(s.swirl[0]??s.swirl):0,sw1=s.swirl?(s.swirl[1]??1e9):0;if(s.swirl&&t>=sw0&&t<sw1+.4){cx.globalAlpha=Math.min(1,(t-sw0)/.4,(sw1+.4-t)/.4);for(const[col,ph]of[['#7a2fd0',0],['#dcb4ff',Math.PI]]){cx.beginPath();for(let i=0;i<=72;i++){const th=i/72*Math.PI*2,rr=pr*1.6+pr*.28*Math.sin(5*th-t*6+ph),a2=th+t*1.6;i?cx.lineTo(px+Math.cos(a2)*rr,py+Math.sin(a2)*rr):cx.moveTo(px+Math.cos(a2)*rr,py+Math.sin(a2)*rr);}
+   cx.strokeStyle='rgba(30,5,50,.55)';cx.lineWidth=5;cx.stroke();cx.strokeStyle=col;cx.lineWidth=3;cx.stroke();}cx.globalAlpha=1;}
+  cx.fillStyle='rgba(0,0,0,.3)';cx.beginPath();cx.ellipse(px,py+pr*.8,pr,pr*.35,0,0,7);cx.fill();
+  const dead=s.dead&&t>=s.dead;cx.fillStyle=dead?'#5d5a57':ROLE[k].c;cx.beginPath();cx.arc(px,py,pr,0,7);cx.fill();cx.strokeStyle=dead?'#2b2826':'#fff';cx.lineWidth=2;cx.stroke();
+  cx.fillStyle=dead?'#bdb8b2':'#fff';cx.font=`700 ${Math.round(pr*1.1)}px Barlow`;cx.textAlign='center';cx.textBaseline='middle';cx.fillText(k,px,py+1);
+  if(dead){const g=Math.min(1,(t-s.dead)/.3),r=pr*1.25*g;cx.strokeStyle='#e5232b';cx.lineWidth=4;cx.lineCap='round';cx.beginPath();cx.moveTo(px-r,py-r);cx.lineTo(px+r,py+r);cx.moveTo(px+r,py-r);cx.lineTo(px-r,py+r);cx.stroke();cx.lineCap='butt';}
+  if(s.tri&&t>=s.tri[0]&&s.tri[1]==k){const ts=Math.max(9,pr*.7),ty=py-pr-ts-8;cx.fillStyle='#ff8a1f';cx.strokeStyle='#3a1a04';cx.lineWidth=2;cx.beginPath();cx.moveTo(px-ts,ty-ts*.6);cx.lineTo(px+ts,ty-ts*.6);cx.lineTo(px,ty+ts*.9);cx.closePath();cx.fill();cx.stroke();}
+  const nd=s.dots&&t>=s.dots[0]&&s.dots[1][k];
+  if(nd){const pl=1+.3*Math.sin(t*6),dr=Math.max(5,pr*.32)*pl,gap=pr*.85;for(let i=0;i<nd;i++){const dx=px+(i-(nd-1)/2)*gap,dy=py-pr-dr-6;cx.fillStyle='#000';cx.strokeStyle='#fff';cx.lineWidth=2;cx.beginPath();cx.arc(dx,dy,dr,0,7);cx.fill();cx.stroke();}}
+  const lab=(s.badge&&t>=s.badge[0]&&s.badge[1][k])||(s.nums&&t>=s.nums[0]&&s.nums[1][k]);
+  if(lab){cx.font=`700 ${Math.max(13,Math.round(u*.055))}px Barlow`;const w=cx.measureText(lab).width+10,h=Math.max(18,u*.075);cx.fillStyle='rgba(20,12,8,.85)';cx.fillRect(px-w/2,py-pr-h-4,w,h);cx.fillStyle='#fff';cx.fillText(lab,px,py-pr-h/2-3);}}
+ // steps highlight
+ let on=0;s.cap.forEach((c,j)=>{if(t>=c[0])on=j});
+ document.querySelectorAll('#steps li').forEach((li,j)=>li.classList.toggle('on',j==on));
+ $('scrub').value=Math.round(t/s.dur*1000);}
+function loop(ts){const dt=last?Math.min(.1,(ts-last)/1000):0;last=ts;
+ if(playing){t+=dt*+$('speed').value;if(t>=S[cur].dur){if($('auto').checked)select(cur+1);else{t=S[cur].dur;playing=false;$('play').textContent='Play';}}}
+ if(W)draw();requestAnimationFrame(loop);}
+$('tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b){select(+b.dataset.i);playing=true;$('play').textContent='Pause';}});
+$('steps').addEventListener('click',e=>{const li=e.target.closest('li');if(li)t=+li.dataset.t;});
+$('play').onclick=()=>{if(!playing&&t>=S[cur].dur)t=0;playing=!playing;$('play').textContent=playing?'Pause':'Play';};
+$('restart').onclick=()=>{t=0;playing=true;$('play').textContent='Pause';};
+$('prev').onclick=()=>select(cur-1);$('next').onclick=()=>select(cur+1);
+$('scrub').oninput=e=>{t=e.target.value/1000*S[cur].dur;};
+addEventListener('keydown',e=>{if(e.target.tagName=='INPUT'&&e.target.type=='range')return;if(e.key=='ArrowRight')select(cur+1);if(e.key=='ArrowLeft')select(cur-1);if(e.key==' '&&e.target==document.body){e.preventDefault();$('play').click();}});
+const fromHash=()=>{const i=S.findIndex(s=>s.id==location.hash.slice(1));select(i<0?0:i,true);};
+addEventListener('hashchange',fromHash);fromHash();
+$('play').textContent=playing?'Pause':'Play';
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
